@@ -38,6 +38,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "mist_cfg.h"
 #include "settings.h"
 #include "usb/joymapping.h"
+#include "menu-minimig.h"
+#include "cd32.h"
 
 #ifndef DEFAULT_CORE_NAME
 #define DEFAULT_CORE_NAME "CORE.RBF"
@@ -60,6 +62,7 @@ char minimig_ver_beta;
 char minimig_ver_major;
 char minimig_ver_minor;
 char minimig_ver_minion;
+unsigned char minimig_ver_caps;
 
 char BootPrint(const char *text);
 
@@ -966,6 +969,9 @@ unsigned char fpga_init(const char *name) {
       minimig_ver_major  = SPI(0xff);
       minimig_ver_minor  = SPI(0xff);
       minimig_ver_minion = SPI(0xff);
+      { int i; volatile int d; for (i = 0; i < 4; i++) { for (d = 0; d < 300; d++); minimig_ver_caps = SPI(0xff); } }
+      if (!(minimig_ver_caps & MINIMIG_CAP_VALID)) minimig_ver_caps = 0;
+      cd32_init();
       DisableOsd();
       SPIN(); SPIN(); SPIN(); SPIN();
       EnableOsd();
@@ -982,7 +988,7 @@ unsigned char fpga_init(const char *name) {
       SPIN(); SPIN(); SPIN(); SPIN();
       WaitTimer(100);
       BootInit();
-      WaitTimer(500);
+      if (!cd32_only()) WaitTimer(500);
       char rtl_ver[45];
       siprintf(rtl_ver, "**** MINIMIG-AGA%s v%d.%d.%d for MiST ****", minimig_ver_beta ? " BETA" : "", minimig_ver_major, minimig_ver_minor, minimig_ver_minion);
       BootPrintEx(rtl_ver);
@@ -993,7 +999,7 @@ unsigned char fpga_init(const char *name) {
       BootPrintEx("MiST by Till Harbaum (till@harbaum.org)");
       BootPrintEx("For updates & code see https://github.com/rkrajnc/minimig-mist");
       BootPrintEx(" ");
-      WaitTimer(1000);
+      if (!cd32_only()) WaitTimer(1000);
     }
 
     ChangeDirectoryName("/");

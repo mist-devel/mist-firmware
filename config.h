@@ -34,6 +34,9 @@ typedef struct
     unsigned char cpu;
     unsigned char autofire;
     featuresTYPE  features;
+    unsigned char cd32mode;
+    unsigned char cd32speed;
+    unsigned char cd32exp;
 } configTYPE;
 
 extern configTYPE config;
@@ -41,6 +44,7 @@ extern char DebugMode;
 char UploadKickstart(char *name);
 char UploadActionReplay();
 void SetConfigurationFilename(int config);	// Set configuration filename by slot number
+void ReapplyConfiguration(void);
 unsigned char LoadConfiguration(char *filename, int printconfig);	// Can supply NULL to use filename previously set by slot number
 unsigned char SaveConfiguration(char *filename);	// Can supply NULL to use filename previously set by slot number
 unsigned char ConfigurationExists(char *filename);
