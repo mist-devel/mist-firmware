@@ -14,6 +14,8 @@
 #include "user_io.h"
 #include "misc_cfg.h"
 #include "cue_parser.h"
+#include "cd32.h"
+#include "menu-minimig.h"
 
 // TODO!
 #define SPIN() asm volatile ( "mov r0, r0\n\t" \
@@ -58,12 +60,33 @@ extern unsigned char menusub;
 ////////////////////////////
 /////// Minimig menu ///////
 ////////////////////////////
+const char *minimig_cpu_txt(unsigned char cpu)
+{
+  cpu &= 0x03;
+  if ((cpu == 0) && (minimig_ver_caps & MINIMIG_CAP_FX68K))  return "68000 FX68K";
+  if ((cpu == 1) && (minimig_ver_caps & MINIMIG_CAP_CPU030)) return "68030 MMU";
+  if ((cpu == 2) && (minimig_ver_caps & MINIMIG_CAP_CE020))  return "68EC020 A1200";
+  return config_cpu_msg[cpu];
+}
+
+char minimig_cpu_noturbo(unsigned char cpu)
+{
+  return ((cpu & 0x03) == 0) && (minimig_ver_caps & MINIMIG_CAP_FX68K);
+}
+
+char minimig_cpu_32bit(unsigned char cpu)
+{
+  cpu &= 0x03;
+  return (cpu == 3) || ((cpu == 1) && (minimig_ver_caps & MINIMIG_CAP_CPU030));
+}
+
 const char *config_memory_fast_txt()
 {
-  if (!(((config.cpu & 0x03) == 0x03) && ((config.memory >> 4 & 0x03) == 0x03)))
-    return config_memory_fast_msg[config.memory >> 4 & 0x03];
+  unsigned char cpu = cd32_cpu(config.cpu), memory = cd32_memory(config.memory);
+  if (!(minimig_cpu_32bit(cpu) && ((memory >> 4 & 0x03) == 0x03)))
+    return config_memory_fast_msg[memory >> 4 & 0x03];
   else
-    return config_memory_fast_msg[(config.memory >> 4 & 0x03) + 1];
+    return config_memory_fast_msg[(memory >> 4 & 0x03) + 1];
 }
 
 static void _strncpy(char* pStr1, const char* pStr2, size_t nCount)
@@ -136,7 +159,49 @@ static void inserttestfloppy() {
 	}
 }
 
+#define MM_FIRST 3
+
+static char CD32ImageSelected(uint8_t idx, const char *SelectedName) {
+	char res = cd32_mount(SelectedName);
+	if (res) ErrorMessage(cue_error_msg[res-1], res);
+	return 0;
+}
+
+static const char *const cd32_mode_msg[] = { "Amiga", "CD32", "CD32 + TF328", "CD32 + TF330" };
+static unsigned char cd32_mode_next;
+static char cd32_dialog[64];
+
+static unsigned char CD32ModeNow(void) {
+	return cd32_mode() ? 1 + cd32_exp() : 0;
+}
+
+static char CD32ModeAvailable(unsigned char m) {
+	switch (m) {
+		case 0:  return !cd32_only();
+		case 2:  return cd32_tf328_ok();
+		case 3:  return cd32_tf330_ok();
+		default: return 1;
+	}
+}
+
+static char CD32ModeChange(uint8_t idx) {
+	if (idx == 0) {
+		CloseMenu();
+		ResetMenu();
+		OsdDisable();
+		if (cd32_mode_next) {
+			config.cd32mode = 1;
+			config.cd32exp = cd32_mode_next - 1;
+		} else
+			config.cd32mode = 0;
+		if (cd32_only()) SaveConfiguration(NULL);
+		ReapplyConfiguration();
+	}
+	return 0;
+}
+
 static char FloppyFileSelected(uint8_t idx, const char *SelectedName) {
+	idx -= MM_FIRST;
 	InsertFloppy(&df[idx], SelectedName);
 	menusub++;
 	return 0;
@@ -169,6 +234,7 @@ static char HardFileChanged(uint8_t idx) {
 
 static char HardFileSelected(uint8_t idx, const char *SelectedName) {
 	int hdf_idx;
+	idx -= MM_FIRST;
 	if (idx == 10) // master drive selected
 		hdf_idx = t_ide_idx << 1;
 	else if (idx == 12) // slave drive selected
@@ -204,6 +270,7 @@ static char HardFileSelected(uint8_t idx, const char *SelectedName) {
 
 static char CueISOFileSelected(uint8_t idx, const char *SelectedName) {
 	int hdf_idx;
+	idx -= MM_FIRST;
 	if (idx == 10) // master drive selected
 		hdf_idx = t_ide_idx << 1;
 	else if (idx == 12) // slave drive selected
@@ -333,6 +400,11 @@ static char GetMenuPage_Minimig(uint8_t idx, char action, menu_page_t *page) {
 				page->flags = OSD_ARROW_LEFT|OSD_ARROW_RIGHT;
 				helptext=helptexts[HELPTEXT_FEATURES];
 				break;
+			case 9:
+				page->title = "Mode";
+				page->flags = 0;
+				helptext=helptexts[HELPTEXT_NONE];
+				break;
 		}
 	}
 	return 0;
@@ -346,6 +418,63 @@ static char GetMenuItem_Minimig(uint8_t idx, char action, menu_item_t *item) {
 	item->newpage = 0;
 	item->newsub = 0;
 	item->item = "";
+
+	if (cd32_only() && action == MENU_ACT_GET && idx >= MM_FIRST && idx - MM_FIRST <= 6) {
+		item->page = 0xff;
+		return 1;
+	}
+	if (idx < MM_FIRST) {
+		item->page = 0;
+		if (!cd32_supported() || (idx != 0 && !cd32_mode()) || (idx == 0 && cd32_only() && !cd32_tf328_ok() && !cd32_tf330_ok())) {
+			item->page = 0xff;
+			return 1;
+		}
+		if (page_idx != 0) return 1;
+		if (action != MENU_ACT_GET && action != MENU_ACT_SEL) goto page_keys;
+		switch (action) {
+			case MENU_ACT_GET:
+				if (idx == 0) {
+					siprintf(s, " Mode : %s", cd32_mode_msg[CD32ModeNow()]);
+				} else if (idx == 1) {
+					strcpy(s, " CD   : ");
+					strcat(s, cd32_mounted() ? cd32_image_name() : "* no disc *");
+				} else {
+					static const char *const speed_msg[] = { "real", "fast", "faster", "fastest" };
+					siprintf(s, " Drive: %s", speed_msg[config.cd32speed & 3]);
+				}
+				item->item = s;
+				break;
+			case MENU_ACT_SEL:
+				if (idx == 0) {
+					unsigned char m, n = 0;
+					for (m = 0; m < 4; m++) n += CD32ModeAvailable(m);
+					if (n > 2) {
+						item->newpage = 9;
+					} else {
+						cd32_mode_next = CD32ModeNow();
+						do cd32_mode_next = (cd32_mode_next + 1) & 3; while (!CD32ModeAvailable(cd32_mode_next));
+						siprintf(cd32_dialog, "\n  Switch to %s?\n\n  The machine will be reset.", cd32_mode_msg[cd32_mode_next]);
+						DialogBox(cd32_dialog, MENU_DIALOG_YESNO, CD32ModeChange);
+					}
+				} else if (idx == 2) {
+					config.cd32speed = (config.cd32speed + 1) & 3;
+					cd32_speed_changed();
+					if (cd32_only()) SaveConfiguration(NULL);
+				} else if (cd32_mounted()) {
+					cd32_mount(NULL);
+				} else {
+					SelectFileNG("CUEISO", SCAN_DIR | SCAN_LFN, CD32ImageSelected, 0);
+				}
+				break;
+			default:
+				return 0;
+		}
+		return 1;
+page_keys:
+		idx = MM_FIRST;
+	}
+	idx -= MM_FIRST;
+
 	if(idx<=6) item->page = 0;
 	else if(idx<=12) item->page = 1;
 	else if(idx<=19) item->page = 2;
@@ -355,6 +484,7 @@ static char GetMenuItem_Minimig(uint8_t idx, char action, menu_item_t *item) {
 	else if(idx<=44) item->page = 6;
 	else if(idx<=49) item->page = 7;
 	else if(idx<=52) item->page = 8;
+	else if(idx<=57) item->page = 9;
 	else return 0;
 
 	if (item->page != page_idx) return 1; // shortcut
@@ -507,13 +637,17 @@ static char GetMenuItem_Minimig(uint8_t idx, char action, menu_item_t *item) {
 				// Page 5 - Chipset
 				case 32:
 					strcpy(s, "         CPU : ");
-					strcat(s, config_cpu_msg[config.cpu & 0x03]);
+					strcat(s, minimig_cpu_txt(cd32_cpu(config.cpu)));
 					item->item = s;
+					item->active = !cd32_mode();
+					item->stipple = !item->active;
 					break;
 				case 33:
 					strcpy(s, "       Turbo : ");
-					strcat(s, config_turbo_msg[(config.cpu >> 2) & 0x03]);
+					strcat(s, minimig_cpu_noturbo(cd32_cpu(config.cpu)) ? config_turbo_msg[0] : config_turbo_msg[(cd32_cpu(config.cpu) >> 2) & 0x03]);
 					item->item = s;
+					item->active = cd32_mode() ? 0 : !minimig_cpu_noturbo(config.cpu);
+					item->stipple = !item->active;
 					break;
 				case 34:
 					strcpy(s, "       Video : ");
@@ -522,13 +656,17 @@ static char GetMenuItem_Minimig(uint8_t idx, char action, menu_item_t *item) {
 					break;
 				case 35:
 					strcpy(s, "     Chipset : ");
-					strcat(s, config_chipset_msg[(config.chipset >> 2) & (minimig_v1()?3:7)]);
+					strcat(s, config_chipset_msg[(cd32_chipset(config.chipset) >> 2) & (minimig_v1()?3:7)]);
 					item->item = s;
+					item->active = !cd32_mode();
+					item->stipple = !item->active;
 					break;
 				case 36:
 					strcpy(s, "     CD32Pad : ");
-					strcat(s, config_cd32pad_msg[(config.autofire >> 2) & 1]);
+					strcat(s, config_cd32pad_msg[(cd32_autofire(config.autofire) >> 2) & 1]);
 					item->item = s;
+					item->active = !cd32_mode();
+					item->stipple = !item->active;
 					break;
 				case 37:
 					strcpy(s, "    Joystick : ");
@@ -539,23 +677,32 @@ static char GetMenuItem_Minimig(uint8_t idx, char action, menu_item_t *item) {
 				// Page 6 - Memory
 				case 39:
 					strcpy(s, "      CHIP  : ");
-					strcat(s, config_memory_chip_msg[config.memory & 0x03]);
+					strcat(s, config_memory_chip_msg[cd32_memory(config.memory) & 0x03]);
 					item->item = s;
+					item->active = !cd32_mode();
+					item->stipple = !item->active;
 					break;
 				case 40:
 					strcpy(s, "      SLOW  : ");
-					strcat(s, config_memory_slow_msg[config.memory >> 2 & 0x03]);
+					strcat(s, config_memory_slow_msg[cd32_memory(config.memory) >> 2 & 0x03]);
 					item->item = s;
+					item->active = !cd32_mode();
+					item->stipple = !item->active;
 					break;
 				case 41:
 					strcpy(s, "      FAST  : ");
 					strcat(s, config_memory_fast_txt());
 					item->item = s;
+					item->active = !cd32_mode();
+					item->stipple = !item->active;
 					break;
 				case 43:
 					strcpy(s, "      ROM   : ");
-					strncat(s, config.kickstart, sizeof(config.kickstart));
+					if (cd32_mode()) strcat(s, CD32_KICKSTART);
+					else strncat(s, config.kickstart, sizeof(config.kickstart));
 					item->item = s;
+					item->active = !cd32_mode();
+					item->stipple = !item->active;
 					break;
 				case 44:
 					strcpy(s, "      HRTmon: ");
@@ -564,6 +711,14 @@ static char GetMenuItem_Minimig(uint8_t idx, char action, menu_item_t *item) {
 					break;
 
 				// Page 7 - Video
+				case 45:
+					if (cd32_only()) {
+						strcpy(s, "   Video        : ");
+						strcat(s, config.chipset & CONFIG_NTSC ? "NTSC" : "PAL");
+						item->item = s;
+					} else
+						item->active = 0;
+					break;
 				case 46:
 					strcpy(s, "   Lores Filter : ");
 					strcat(s, config_filter_msg[config.filter.lores & 0x03]);
@@ -598,6 +753,18 @@ static char GetMenuItem_Minimig(uint8_t idx, char action, menu_item_t *item) {
 				case 52:
 					strcpy(s, "  Power LED off : ");
 					strcat(s, config_power_led_off_msg[config.features.powerledoffstate & 0x01]);
+					item->item = s;
+					break;
+
+				case 54:
+				case 55:
+				case 56:
+				case 57:
+					if (!CD32ModeAvailable(idx - 54)) {
+						item->page = 0xff;
+						break;
+					}
+					siprintf(s, "     %c %s", CD32ModeNow() == idx - 54 ? '*' : ' ', cd32_mode_msg[idx - 54]);
 					item->item = s;
 					break;
 
@@ -800,6 +967,11 @@ static char GetMenuItem_Minimig(uint8_t idx, char action, menu_item_t *item) {
 					break;
 
 				// Page 7 - Video
+				case 45:
+					if (!cd32_only()) return 0;
+					config.chipset ^= CONFIG_NTSC;
+					ConfigChipset(config.chipset);
+					break;
 				case 46:
 					config.filter.lores++;
 					config.filter.lores &= 0x03;
@@ -848,9 +1020,23 @@ static char GetMenuItem_Minimig(uint8_t idx, char action, menu_item_t *item) {
 					ConfigFeatures(config.features.audiofiltermode, config.features.powerledoffstate);
 					break;
 
+				case 54:
+				case 55:
+				case 56:
+				case 57:
+					if (CD32ModeNow() == idx - 54) {
+						ClosePage();
+						break;
+					}
+					cd32_mode_next = idx - 54;
+					siprintf(cd32_dialog, "\n  Switch to %s?\n\n  The machine will be reset.", cd32_mode_msg[cd32_mode_next]);
+					DialogBox(cd32_dialog, MENU_DIALOG_YESNO, CD32ModeChange);
+					break;
+
 				default:
 					return 0;
 			}
+			if (cd32_only() && idx >= 45 && idx <= 52) SaveConfiguration(NULL);
 			break;
 		case MENU_ACT_PLUS:
 		case MENU_ACT_MINUS:
@@ -875,7 +1061,7 @@ static char GetMenuItem_Minimig(uint8_t idx, char action, menu_item_t *item) {
 		case MENU_ACT_RIGHT:
 			switch(page_idx) {
 				case 0:
-					item->newpage = 2;
+					item->newpage = cd32_only() ? 7 : 2;
 					break;
 				case 2:
 					SetupSystemMenu();
@@ -886,7 +1072,8 @@ static char GetMenuItem_Minimig(uint8_t idx, char action, menu_item_t *item) {
 					ChangePage(page_idx+1);
 					break;
 				case 8:
-					ChangePage(5);
+					if (cd32_only()) SetupSystemMenu();
+					else ChangePage(5);
 					break;
 				default:
 					return 0;
@@ -897,11 +1084,14 @@ static char GetMenuItem_Minimig(uint8_t idx, char action, menu_item_t *item) {
 				case 2: // return to main
 					ClosePage();
 					break;
+				case 7:
+					if (cd32_only()) ClosePage();
+					else ChangePage(6);
+					break;
 				case 5:
 					ChangePage(8);
 					break;
 				case 6:
-				case 7:
 				case 8:
 					ChangePage(page_idx-1);
 					break;

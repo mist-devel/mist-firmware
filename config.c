@@ -19,6 +19,7 @@
 #include "usb/usb.h"
 #include "misc_cfg.h"
 #include "menu-minimig.h"
+#include "cd32.h"
 
 configTYPE config;
 static configTYPE tmpconf;
@@ -57,7 +58,10 @@ static const ini_var_t config_ini_vars[] = {
   {"CPU",              (void*)&tmpconf.cpu, UINT8, 0, 15, 1},
   {"AUTOFIRE",         (void*)&tmpconf.autofire, UINT8, 0, 7, 1},
   {"AUDIOFILTERMODE",  (void*)&tmpconf.features.audiofiltermode, UINT8, 0, 2, 1},
-  {"POWERLEDOFFSTATE", (void*)&tmpconf.features.powerledoffstate, UINT8, 0, 1, 1}
+  {"POWERLEDOFFSTATE", (void*)&tmpconf.features.powerledoffstate, UINT8, 0, 1, 1},
+  {"CD32MODE",         (void*)&tmpconf.cd32mode, UINT8, 0, 1, 1},
+  {"CD32SPEED",        (void*)&tmpconf.cd32speed, UINT8, 0, 3, 1},
+  {"CD32EXP",          (void*)&tmpconf.cd32exp, UINT8, 0, 2, 1}
 };
 
 // TODO fix SPIN macros all over the place!
@@ -306,7 +310,9 @@ char UploadActionReplay()
 //// SetConfigurationFilename() ////
 void SetConfigurationFilename(int config)
 {
-  if(config)
+  if(cd32_only())
+    strcpy(configfilename,"/CD32.CFG");
+  else if(config)
     siprintf(configfilename,"/MINIMIG%d.CFG",config);
   else
     strcpy(configfilename,"/MINIMIG.CFG");
@@ -345,6 +351,7 @@ unsigned char LoadConfiguration(char *filename, int printconfig)
   }
 
   memset((void*)&tmpconf, 0, sizeof(config));  // Finally found default config bug - params were reversed!
+  tmpconf.cd32speed = CD32_SPEED_DEFAULT;
 
   config_ini_cfg.filename = filename;
   config_ini_cfg.sections = config_ini_sections;
@@ -358,6 +365,9 @@ unsigned char LoadConfiguration(char *filename, int printconfig)
     // If either the old config and new config have a different kickstart file,
     // or this is the first boot, we need to upload a kickstart image.
     if(strncmp(tmpconf.kickstart,config.kickstart,sizeof(config.kickstart))!=0) {
+      updatekickstart=true;
+    }
+    if(tmpconf.cd32mode != config.cd32mode) {
       updatekickstart=true;
     }
     memcpy((void*)&config, (void*)&tmpconf, sizeof(config));
@@ -385,6 +395,7 @@ unsigned char LoadConfiguration(char *filename, int printconfig)
     config.hardfile[1].enabled = 2;  // Default is access to entire SD card
     config.features.audiofiltermode = 0;
     config.features.powerledoffstate = 0;
+    config.cd32speed = CD32_SPEED_DEFAULT;
     updatekickstart=true;
     BootPrint("Defaults set\n");
   }
@@ -392,12 +403,13 @@ unsigned char LoadConfiguration(char *filename, int printconfig)
   // print config to boot screen
   if (minimig_v2() && printconfig) {
     char cfg_str[81];
-    siprintf(cfg_str, "CPU:     %s", config_cpu_msg[config.cpu & 0x03]); BootPrintEx(cfg_str);
+    if (cd32_mode()) BootPrintEx("Mode:    CD32");
+    siprintf(cfg_str, "CPU:     %s", minimig_cpu_txt(cd32_cpu(config.cpu))); BootPrintEx(cfg_str);
     siprintf(cfg_str, "Chipset: %s", config_chipset_msg [(config.chipset >> 2) & (minimig_v1()?3:7)]); BootPrintEx(cfg_str);
     siprintf(cfg_str, "Memory:  CHIP: %s  FAST: %s  SLOW: %s%s", 
-        config_memory_chip_msg[(config.memory >> 0) & 0x03],
+        config_memory_chip_msg[(cd32_memory(config.memory) >> 0) & 0x03],
         config_memory_fast_txt(),
-        config_memory_slow_msg[(config.memory >> 2) & 0x03],
+        config_memory_slow_msg[(cd32_memory(config.memory) >> 2) & 0x03],
         minimig_cfg.kick1x_memory_detection_patch ? "  [Kick 1.x patch enabled]" : "");
     BootPrintEx(cfg_str);
   }
@@ -405,7 +417,7 @@ unsigned char LoadConfiguration(char *filename, int printconfig)
   // wait up to 3 seconds for keyboard to appear. If it appears wait another
   // two seconds for the user to press a key
   int8_t keyboard_present = 0;
-  for(i=0;i<3;i++) {
+  for(i=cd32_only() ? 3 : 0;i<3;i++) {
     unsigned long to = GetTimer(1000);
     while(!CheckTimer(to))
       usb_poll();
@@ -437,9 +449,40 @@ unsigned char LoadConfiguration(char *filename, int printconfig)
 }
 
 
+static void UploadModeKickstart(void)
+{
+  if (cd32_mode()) {
+    if (UploadKickstart(CD32_KICKSTART)) return;
+    if (cd32_only()) {
+      BootPrintEx(CD32_KICKSTART " not found");
+      FatalError(ERROR_KICKSTART_UPLOAD);
+    }
+    BootPrintEx(CD32_KICKSTART " not found: CD32 mode switched off");
+    config.cd32mode = 0;
+    cd32_apply();
+    ConfigCPU(config.cpu);
+    ConfigMemory(config.memory);
+    ConfigChipset(config.chipset);
+    ConfigAutofire(config.autofire);
+    WaitTimer(3000);
+  }
+  if (!UploadKickstart(config.kickstart)) {
+    strcpy(config.kickstart, "KICK.ROM");
+    if (!UploadKickstart(config.kickstart)) {
+      FatalError(ERROR_KICKSTART_UPLOAD);
+    }
+  }
+}
+
+void ReapplyConfiguration(void)
+{
+  ApplyConfiguration(true);
+}
+
 //// ApplyConfiguration() ////
 static void ApplyConfiguration(char reloadkickstart)
 {
+  cd32_apply();
   ConfigCPU(config.cpu);
 
   if(reloadkickstart) {
@@ -516,7 +559,7 @@ static void ApplyConfiguration(char reloadkickstart)
 
   siprintf(s, "CPU clock     : %s", config.chipset & 0x01 ? "turbo" : "normal");
   BootPrint(s);
-  siprintf(s, "Chip RAM size : %s", config_memory_chip_msg[config.memory & 0x03]);
+  siprintf(s, "Chip RAM size : %s", config_memory_chip_msg[cd32_memory(config.memory) & 0x03]);
   BootPrint(s);
   siprintf(s, "Slow RAM size : %s", config_memory_slow_msg[config.memory >> 2 & 0x03]);
   BootPrint(s);
@@ -585,12 +628,7 @@ static void ApplyConfiguration(char reloadkickstart)
       DisableOsd();
       SPIN(); SPIN(); SPIN(); SPIN();
       UploadActionReplay();
-      if (!UploadKickstart(config.kickstart)) {
-        strcpy(config.kickstart, "KICK.ROM");
-        if (!UploadKickstart(config.kickstart)) {
-          FatalError(ERROR_KICKSTART_UPLOAD);
-        }
-      }
+      UploadModeKickstart();
     }
     iprintf("Resetting ...\r");
     EnableOsd();
@@ -605,6 +643,7 @@ static void ApplyConfiguration(char reloadkickstart)
     SPI(rstval);
     DisableOsd();
     SPIN(); SPIN(); SPIN(); SPIN();
+    cd32_resync();
   }
 }
 

@@ -47,6 +47,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "fpga.h"
 #include "fdd.h"
 #include "hdd.h"
+#include "cd32.h"
 #include "config.h"
 #include "menu.h"
 #include "user_io.h"
@@ -113,6 +114,7 @@ void HandleFpga(void) {
   
   HandleFDD(c1, c2);
   HandleHDD(c1, c2, 1);
+  cd32_poll();
   
   UpdateDriveStatus();
 }

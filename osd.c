@@ -36,6 +36,7 @@ This is the Minimig OSD (on-screen-display) handler.
 #include <string.h>
 #include "stdio.h"
 
+#include "cd32.h"
 #include "osd.h"
 #include "spi.h"
 
@@ -464,6 +465,7 @@ void ConfigVideo(unsigned char hires, unsigned char lores, unsigned char scanlin
 
 void ConfigMemory(unsigned char memory)
 {
+    memory = cd32_memory(memory);
     if(minimig_v1()) {
       spi_osd_cmd(MM1_OSDCMDCFGMEM | (memory & 0x03));		//chip
       spi_osd_cmd(MM1_OSDCMDCFGMEM | 0x04 | ((memory>>2) & 0x03));	//slow
@@ -474,6 +476,7 @@ void ConfigMemory(unsigned char memory)
 
 void ConfigCPU(unsigned char cpu)
 {
+    cpu = cd32_cpu(cpu);
     if(minimig_v1())
       spi_osd_cmd(MM1_OSDCMDCFGCPU | (cpu & 0x03));		//CPU
     else 
@@ -482,6 +485,7 @@ void ConfigCPU(unsigned char cpu)
 
 void ConfigChipset(unsigned char chipset)
 {
+    chipset = cd32_chipset(chipset);
     if(minimig_v1()) 
       spi_osd_cmd(MM1_OSDCMDCFGCHP | (chipset & 0x0F));
     else
@@ -511,6 +515,7 @@ void ConfigIDE(unsigned char gayle, unsigned char master, unsigned char slave)
 
 void ConfigAutofire(unsigned char autofire)
 {
+    autofire = cd32_autofire(autofire);
     if(minimig_v1())
       spi_osd_cmd(MM1_OSDCMDAUTOFIRE | (autofire & 0x03));
     else

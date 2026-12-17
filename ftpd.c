@@ -63,7 +63,11 @@ struct sess {
 };
 
 static struct sess SS[FTP_SESSIONS];
+#ifdef CD32_LOGFILE
+uint8_t fast_buf[FAST_SIZE] __attribute__ ((aligned(32)));
+#else
 static uint8_t fast_buf[FAST_SIZE] __attribute__ ((aligned(32)));
+#endif
 static struct sess *fast_owner;
 static struct tcp_pcb *srv;      // listening on port 21
 static uint16_t pasv_next;

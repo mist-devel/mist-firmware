@@ -46,6 +46,8 @@ SECTIONS
   .text :
   {
     *(.text)                   /* remaining code */
+    *(.text.unlikely .text.unlikely.* .text.hot .text.hot.*)
+    *(.text.*)
 
     *(.glue_7t) *(.glue_7)
 
@@ -65,6 +67,19 @@ SECTIONS
   .rodata :
   {
     *(.rodata)
+    *(.rodata.*)
+  } >FLASH
+
+  .ARM.extab :
+  {
+    *(.ARM.extab* .gnu.linkonce.armextab.*)
+  } >FLASH
+
+  .ARM.exidx :
+  {
+    __exidx_start = .;
+    *(.ARM.exidx* .gnu.linkonce.armexidx.*)
+    __exidx_end = .;
   } >FLASH
 
   . = ALIGN(4);
@@ -78,6 +93,7 @@ SECTIONS
   {
     _data = . ;
     *(.data)
+    *(.data.*)
     SORT(CONSTRUCTORS)
     . = ALIGN(4);
     *(.ramsection)         /* "RAM-Functions" */ /* added by mthomas */
@@ -94,6 +110,7 @@ SECTIONS
     __bss_start = . ;
     __bss_start__ = . ;
     *(.bss)
+    *(.bss.*)
     *(COMMON)
   } 
   . = ALIGN(4);
