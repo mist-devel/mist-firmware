@@ -109,6 +109,7 @@
 #define FEAT_MEGACD     0x10000 // MegaCD specific CD image handling
 #define FEAT_SATURN     0x20000 // Saturn virtual CD drive (saturn.c)
 #define FEAT_3DO        0x40000 // 3DO virtual CD drive (p3do.c)
+#define FEAT_IEC        0x80000 // Commodore disk drives on the IEC bus (iec.c)
 
 #define JOY_RIGHT       0x01
 #define JOY_LEFT        0x02
