@@ -66,6 +66,13 @@ unsigned char minimig_ver_caps;
 
 char BootPrint(const char *text);
 
+static unsigned char minimig_ver_spi(void)
+{
+  volatile int d;
+  for (d = 0; d < 300; d++);
+  return SPI(0xff);
+}
+
 #ifdef XILINX_CCLK
 
 // single byte serialization of FPGA configuration datastream
@@ -965,11 +972,11 @@ unsigned char fpga_init(const char *name) {
       WaitTimer(100);
       EnableOsd();
       SPI(OSD_CMD_VERSION);
-      minimig_ver_beta   = SPI(0xff);
-      minimig_ver_major  = SPI(0xff);
-      minimig_ver_minor  = SPI(0xff);
-      minimig_ver_minion = SPI(0xff);
-      { int i; volatile int d; for (i = 0; i < 4; i++) { for (d = 0; d < 300; d++); minimig_ver_caps = SPI(0xff); } }
+      minimig_ver_beta   = minimig_ver_spi();
+      minimig_ver_major  = minimig_ver_spi();
+      minimig_ver_minor  = minimig_ver_spi();
+      minimig_ver_minion = minimig_ver_spi();
+      { int i; for (i = 0; i < 4; i++) minimig_ver_caps = minimig_ver_spi(); }
       if (!(minimig_ver_caps & MINIMIG_CAP_VALID)) minimig_ver_caps = 0;
       cd32_init();
       DisableOsd();
