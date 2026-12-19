@@ -18,6 +18,7 @@
 enum { IMG_NONE, IMG_D64, IMG_D71, IMG_D81 };
 enum { CH_FREE, CH_FILE, CH_DIR, CH_BUFFER };
 enum { DIR_HEADER, DIR_ENTRIES, DIR_FOOTER, DIR_END };
+enum { BURST_NONE, BURST_HEAD, BURST_SECTORS, BURST_FILE, BURST_WRITE };
 
 typedef struct {
   uint8_t mode;
@@ -66,6 +67,21 @@ static struct {                 // only one directory at a time
   uint8_t line[34];
   uint8_t len, pos;
 } dir;
+
+static struct {                 // burst command of the C128
+  uint8_t mode;
+  uint8_t drive;
+  uint8_t head[8];              // bytes before the data of each block
+  uint8_t head_len, head_pos;
+  uint8_t track, sector;        // sectors: next one, physical in D81
+  uint8_t side;
+  uint8_t count;                // sectors left
+  uint16_t pos, end;            // in the block
+  uint8_t interleave;           // between sectors, 0 for the default
+  bool first;
+  bool done;
+  channel_t *file;
+} burst;
 
 static void set_status(drive_t *d, uint8_t code, const char *text, uint8_t track, uint8_t sec) {
   char *p = d->status;
@@ -408,6 +424,185 @@ static void reset_drive(drive_t *d) {
   for (uint8_t i = 0; i < CHANNELS; i++) d->ch[i].mode = CH_FREE;
 }
 
+////////////////// Burst commands //////////////////
+
+static uint8_t burst_status(uint8_t code) {
+  // D81 disks are MFM with sectors of 512 bytes
+  return code | (drives[burst.drive].type == IMG_D81 ? 0xa0 : 0);
+}
+
+static void burst_end(void) {
+  if (burst.file) burst.file->mode = CH_FREE;
+  burst.file = NULL;
+  burst.mode = BURST_NONE;
+}
+
+static bool burst_read(uint8_t half) {
+  if (drives[burst.drive].type != IMG_D81)
+    return read_sector(burst.drive, burst.track + (burst.side && burst.track < 36 ? 35 : 0), burst.sector);
+  return burst.sector && burst.sector <= 10 &&
+         read_sector(burst.drive, burst.track + 1, (burst.sector - 1) * 2 + burst.side * 20 + half);
+}
+
+// The status and what goes before the data of the next block
+static void burst_block(void) {
+  burst.head_len = 1;
+  burst.head_pos = 0;
+  burst.pos = burst.end = 0;
+
+  if (burst.mode == BURST_SECTORS) {
+    if (!burst_read(0)) {
+      burst.mode = BURST_HEAD;  // ends with the error
+      burst.head[0] = burst_status(2);
+      return;
+    }
+    burst.head[0] = burst_status(1);
+    burst.end = drives[burst.drive].type == IMG_D81 ? 512 : 256;
+  } else if (burst.mode == BURST_FILE) {
+    channel_t *ch = burst.file;
+    if (!ch->blocks-- || !read_sector(burst.drive, ch->track, ch->sector)) {
+      burst.mode = BURST_HEAD;
+      burst.head[0] = 2;
+      return;
+    }
+    burst.head[0] = 0;
+    burst.pos = 2;
+    burst.end = 256;
+    if (!sector[0]) {
+      burst.end = sector[1] + 1;
+      // The computer takes the address and a byte at least
+      if (burst.end < (burst.first ? 5 : 2)) burst.end = burst.first ? 5 : 2;
+      burst.head[0] = 0x1f;
+      // Without the load address
+      burst.head[1] = burst.end - (burst.first ? 4 : 2);
+      burst.head_len = 2;
+    }
+    burst.first = false;
+  }
+}
+
+static uint8_t burst_byte(void) {
+  drive_t *d = &drives[burst.drive];
+  uint8_t c;
+
+  if (burst.head_pos < burst.head_len) {
+    c = burst.head[burst.head_pos++];
+    if (burst.mode == BURST_HEAD && burst.head_pos == burst.head_len) burst.done = true;
+    return c;
+  }
+
+  if (burst.mode == BURST_SECTORS) {
+    burst_read(burst.pos >> 8);
+    c = sector[burst.pos++ & 0xff];
+    if (burst.pos < burst.end) return c;
+    if (!--burst.count) {
+      burst.done = true;
+      return c;
+    }
+    // CP/M expects the 5 of its disks in the 1571
+    burst.sector += burst.interleave ? burst.interleave : d->type == IMG_D81 ? 1 : 5;
+    if (d->type == IMG_D81) {
+      if (burst.sector > 10) burst.sector -= 10;
+    } else {
+      uint8_t n = sectors_in_track(burst.track > 35 ? burst.track - 35 : burst.track);
+      if (burst.sector >= n) burst.sector -= n;
+    }
+  } else {
+    channel_t *ch = burst.file;
+    read_sector(burst.drive, ch->track, ch->sector);
+    c = sector[burst.pos++];
+    if (burst.pos < burst.end) return c;
+    if (!sector[0]) {
+      burst.done = true;
+      return c;
+    }
+    ch->track = sector[0];
+    ch->sector = sector[1];
+  }
+  burst_block();
+  return c;
+}
+
+static void burst_command(void) {
+  drive_t *d = &drives[cur];
+  uint8_t c = input[2];
+  uint8_t track, sec;
+
+  burst_end();
+  memset(burst.head, 0, sizeof(burst.head));
+  burst.drive = cur;
+  burst.done = false;
+  burst.head_pos = 0;
+  burst.head_len = 1;
+  burst.head[0] = burst_status(1);
+
+  if ((c & 0x1f) == 0x1f) {     // load a file
+    uint8_t pattern[NAME_LEN + 1] = {0};
+    uint8_t len = input_len - 3;
+    const uint8_t *name = &input[3];
+    if (len > 1 && name[1] == ':') { name += 2; len -= 2; }
+    memcpy(pattern, name, len > NAME_LEN ? NAME_LEN : len);
+    burst.mode = BURST_HEAD;
+    burst.head[0] = 2;
+    if (!find_file(cur, pattern, c & 0x80 ? 0 : 'P', &track, &sec)) {
+      set_status(d, 62, "FILE NOT FOUND", 0, 0);
+      return;
+    }
+    for (uint8_t i = 0; i < CHANNELS && !burst.file; i++)
+      if (d->ch[i].mode == CH_FREE) burst.file = &d->ch[i];
+    if (!burst.file) {
+      set_status(d, 70, "NO CHANNEL", 0, 0);
+      return;
+    }
+    start_file(burst.file, cur, track, sec);
+    burst.file->sa = 0xff;
+    burst.mode = BURST_FILE;
+    burst.first = true;
+    burst_block();
+    return;
+  }
+
+  burst.side = (c >> 4) & 1;
+  burst.mode = BURST_HEAD;
+  switch (c & 0x0e) {
+    case 0x00:                  // read sectors
+    case 0x02:                  // write sectors
+      burst.track = input_len > 3 ? input[3] : 0;
+      burst.sector = input_len > 4 ? input[4] : 0;
+      burst.count = input_len > 5 && input[5] ? input[5] : 1;
+      if (c & 0x02) {
+        burst.mode = BURST_WRITE;
+        set_status(d, 26, "WRITE PROTECT ON", 0, 0);
+      } else {
+        burst.mode = BURST_SECTORS;
+        burst_block();
+      }
+      break;
+    case 0x06:                  // format
+      burst.head[0] = burst_status(8);
+      set_status(d, 26, "WRITE PROTECT ON", 0, 0);
+      break;
+    case 0x08:                  // sector interleave
+      burst.interleave = input_len > 3 ? input[3] & 0x0f : 0;
+      burst.mode = BURST_NONE;
+      break;
+    case 0x0a:                  // disk format
+      if (d->type == IMG_D81) {
+        burst.head[1] = burst.head[0];
+        burst.head[2] = 10;     // sectors, track, first and last sector, interleave
+        burst.head[3] = input_len > 3 ? input[3] : 0;
+        burst.head[4] = 1;
+        burst.head[5] = 10;
+        burst.head[6] = 1;
+        burst.head_len = 7;
+      }
+      break;
+    case 0x0e:
+      burst.mode = BURST_NONE;
+      break;
+  }
+}
+
 static void run_command(void) {
   drive_t *d = &drives[cur];
   channel_t *ch;
@@ -423,6 +618,12 @@ static void run_command(void) {
       memset(d->status, 0, n);
       d->status_len = n;
     }
+    return;
+  }
+
+  if (input_len > 2 && input[0] == 'U' && input[1] == '0' && input[2] != '>') {
+    status_ok(d);
+    burst_command();
     return;
   }
 
@@ -458,8 +659,7 @@ static void run_command(void) {
         status_version(d);
         break;
       case '0':
-        if (c2 != '>') set_status(d, 31, "SYNTAX ERROR", 0, 0); // no burst mode
-        break;
+        break;                  // modes of the 1571
       default:
         set_status(d, 31, "SYNTAX ERROR", 0, 0);
     }
@@ -488,12 +688,38 @@ static void run_command(void) {
 
 ////////////////// Bus //////////////////
 
+static void talk_burst(uint8_t id) {
+  uint8_t frame[3 + CHUNK];
+  uint8_t n = 0;
+
+  if (burst.mode == BURST_WRITE) {
+    frame[3 + n++] = burst_status(8);
+    burst.done = true;
+  }
+  while (n < CHUNK && !burst.done) frame[3 + n++] = burst_byte();
+
+  frame[0] = CBMDOS_TX_DATA;
+  frame[1] = id;
+  frame[2] = burst.done;
+  if (n) io->send(frame, n + 3);
+
+  if (burst.mode == BURST_WRITE && --burst.count) {
+    uint8_t next[3] = {CBMDOS_TX_BURST_RX, id, burst_status(0) ? 2 : 1};
+    burst.done = false;
+    io->send(next, sizeof(next));
+  }
+}
+
 static void talk(uint8_t id) {
   drive_t *d = &drives[cur];
   uint8_t frame[3 + CHUNK];
   uint8_t n = 0;
   bool last = false;
 
+  if (burst.mode != BURST_NONE) {
+    talk_burst(id);
+    return;
+  }
   if (cur_sa == COMMAND_SA) {
     while (n < CHUNK && d->status_pos < d->status_len) frame[3 + n++] = d->status[d->status_pos++];
     last = (d->status_pos == d->status_len);
@@ -526,6 +752,11 @@ static void talk_end(void) {
   drive_t *d = &drives[cur];
   uint16_t left = sent - taken;
 
+  if (burst.mode != BURST_NONE) {
+    burst_end();
+    sent = 0;
+    return;
+  }
   if (left > 256) left = 0;
   if (cur_sa == COMMAND_SA) {
     d->status_pos -= left;
@@ -557,6 +788,7 @@ static void attention(uint8_t value) {
         opening = false;
         input_len = 0;
       } else if (device >= 8 && device < 8 + CBMDOS_DRIVES) {
+        burst_end();
         cur = device - 8;
         cur_sa = 0;
         input_len = 0;
@@ -574,7 +806,7 @@ static void attention(uint8_t value) {
 }
 
 static void send_devices(void) {
-  uint8_t frame[2] = {CBMDOS_TX_DEVICES, 0};
+  uint8_t frame[2] = {CBMDOS_TX_DEVICES, 0x80};  // with burst commands
   for (uint8_t i = 0; i < CBMDOS_DRIVES; i++)
     if (drives[i].type != IMG_NONE) frame[1] |= 1 << i;
   io->send(frame, sizeof(frame));
@@ -585,6 +817,7 @@ void cbmdos_message(uint8_t type, uint8_t value) {
 
   switch (type) {
     case CBMDOS_MSG_RESET:
+      burst_end();
       for (uint8_t i = 0; i < CBMDOS_DRIVES; i++) {
         reset_drive(&drives[i]);
         if (drives[i].type != IMG_NONE) status_version(&drives[i]);
@@ -603,6 +836,7 @@ void cbmdos_message(uint8_t type, uint8_t value) {
     case CBMDOS_MSG_DATA:
     case CBMDOS_MSG_EOI:
       credit++;
+      if (burst.mode == BURST_WRITE) break;
       if (opening || cur_sa == COMMAND_SA) {
         if (input_len < INPUT_LEN) input[input_len++] = value;
       } else if ((ch = get_channel(&drives[cur], cur_sa)) && ch->mode == CH_BUFFER) {
@@ -613,6 +847,14 @@ void cbmdos_message(uint8_t type, uint8_t value) {
 
     case CBMDOS_MSG_REQUEST:
       talk(value);
+      break;
+
+    case CBMDOS_MSG_BURST:
+      if (burst.mode != BURST_NONE) {
+        uint8_t frame[3] = {CBMDOS_TX_BURST, value, burst_status(0) ? 2 : 1};
+        if (burst.mode == BURST_WRITE) frame[0] = CBMDOS_TX_BURST_RX;
+        io->send(frame, burst.mode == BURST_WRITE ? 3 : 2);
+      }
       break;
 
     case CBMDOS_MSG_TAKEN_L:
@@ -644,6 +886,7 @@ bool cbmdos_init(const cbmdos_io_t *functions) {
   io = functions;
   memset(drives, 0, sizeof(drive_t) * CBMDOS_DRIVES);
   sector_drive = 0xff;
+  memset(&burst, 0, sizeof(burst));
   opening = false;
   input_len = 0;
   credit = 0;
@@ -657,6 +900,7 @@ void cbmdos_mount(uint8_t drive, uint32_t size) {
   if (drive >= CBMDOS_DRIVES) return;
   d = &drives[drive];
   reset_drive(d);
+  burst_end();
   sector_drive = 0xff;
   d->size = size;
   // With or without the error bytes at the end

@@ -24,12 +24,15 @@
 #define CBMDOS_MSG_REQUEST 'R'  // data needed to talk, the value identifies the talk
 #define CBMDOS_MSG_TAKEN_L 'L'  // bytes taken by the computer in the last talk
 #define CBMDOS_MSG_TAKEN_H 'H'
+#define CBMDOS_MSG_BURST   'B'  // the bus is free after a command, the value identifies a burst
 
 // Frames to the core
 #define CBMDOS_TX_DEVICES  0x01 // mask
 #define CBMDOS_TX_CREDIT   0x02 // data bytes that can be received
 #define CBMDOS_TX_DATA     0x03 // talk id, last, data...
 #define CBMDOS_TX_NO_DATA  0x04 // talk id
+#define CBMDOS_TX_BURST    0x05 // burst id, data to the computer
+#define CBMDOS_TX_BURST_RX 0x06 // burst id, blocks of 256 bytes from the computer
 
 typedef struct {
   bool (*read)(uint8_t drive, uint32_t offset, uint8_t *buffer, uint16_t len);
