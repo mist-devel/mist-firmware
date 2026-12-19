@@ -328,6 +328,7 @@ void usb_poll() {
 	uint8_t rcode;
 	uint8_t tmpdata;
 	static msec_t delay = 0;
+	static uint8_t cfg_retries = 0;
 	bool lowspeed = false;
 
 	// poll underlaying hardware layer
@@ -391,6 +392,7 @@ void usb_poll() {
 			}
 
 			usb_task_state = USB_DETACHED_SUBSTATE_WAIT_FOR_DEVICE;
+			cfg_retries = 0;
 			break;
 
 		case USB_DETACHED_SUBSTATE_WAIT_FOR_DEVICE:
@@ -427,8 +429,14 @@ void usb_poll() {
 
 		case USB_STATE_CONFIGURING:
 			// configure root device
-			usb_configure(0, 0, lowspeed);
-			usb_task_state = USB_STATE_RUNNING;
+			if (usb_configure(0, 0, lowspeed) && cfg_retries < 3) {
+				cfg_retries++;
+				iprintf("USB configure failed, retry %d\n", cfg_retries);
+				usb_release_device(0, 0);
+				delay = timer_get_msec();
+				usb_task_state = USB_ATTACHED_SUBSTATE_SETTLE;
+			} else
+				usb_task_state = USB_STATE_RUNNING;
 			break;
 
 		case USB_STATE_RUNNING:

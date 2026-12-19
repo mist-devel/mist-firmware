@@ -199,6 +199,12 @@ static uint8_t usb_hub_port_status_change(usb_device_t *dev, uint8_t port, hub_e
   usb_hub_show_port_status(port, evt.bmStatus, evt.bmChange);
 
   static bool bResetInitiated = false;
+  static msec_t reset_time;
+
+  if (bResetInitiated && timer_check(reset_time, 1000)) {
+    iprintf("port reset timed out\n");
+    bResetInitiated = false;
+  }
 
   switch (evt.bmEvent) {
     // Device connected event
@@ -221,6 +227,7 @@ static uint8_t usb_hub_port_status_change(usb_device_t *dev, uint8_t port, hub_e
     usb_hub_clear_port_feature(dev, HUB_FEATURE_C_PORT_CONNECTION, port, 0);
     usb_hub_set_port_feature(dev, HUB_FEATURE_PORT_RESET, port, 0);	
     bResetInitiated = true;
+    reset_time = timer_get_msec();
     return HUB_ERROR_PORT_HAS_BEEN_RESET;
     
     // Device disconnected event
@@ -265,11 +272,20 @@ static uint8_t usb_hub_port_status_change(usb_device_t *dev, uint8_t port, hub_e
     // Unhandled event, this shouldn't happen under normal conditions
   default:
     iprintf("unexpected status on port %d\n", port);
-    if ((evt.bmChange & USB_HUB_PORT_STATUS_PORT_RESET) && (evt.bmChange & USB_HUB_PORT_STATUS_PORT_CONNECTION)) {
+    if (evt.bmChange & USB_HUB_PORT_STATUS_PORT_RESET) {
       // Reconnection happens during reset
       usb_hub_clear_port_feature(dev, HUB_FEATURE_C_PORT_RESET, port, 0);
       bResetInitiated = false;
+      if ((evt.bmStatus & (USB_HUB_PORT_STATUS_PORT_CONNECTION | USB_HUB_PORT_STATUS_PORT_ENABLE)) ==
+          (USB_HUB_PORT_STATUS_PORT_CONNECTION | USB_HUB_PORT_STATUS_PORT_ENABLE) &&
+          !(evt.bmChange & USB_HUB_PORT_STATUS_PORT_CONNECTION)) {
+        usb_release_device(dev->bAddress, port);
+        rcode = usb_configure(dev->bAddress, port, (evt.bmStatus & USB_HUB_PORT_STATUS_PORT_LOW_SPEED)!=0);
+        if (rcode) iprintf("USB configure error: %d\n", rcode);
+      }
     }
+    if (evt.bmChange & USB_HUB_PORT_STATUS_PORT_ENABLE)
+      usb_hub_clear_port_feature(dev, HUB_FEATURE_C_PORT_ENABLE, port, 0);
     if (evt.bmChange & USB_HUB_PORT_STATUS_PORT_SUSPEND)
       usb_hub_clear_port_feature(dev, HUB_FEATURE_C_PORT_SUSPEND, port, 0);
     if (evt.bmChange & USB_HUB_PORT_STATUS_PORT_OVER_CURRENT)
