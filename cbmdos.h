@@ -1,7 +1,7 @@
 /*
  * cbmdos.h
  *
- * Commodore disk drive for D64, D71 and D81 images (read only)
+ * Commodore disk drive for D64, D71 and D81 images
  *
  * The core has the timing of the IEC bus and sends the commands and the data as
  * messages. Nothing here depends on the hardware, the image and the core are
@@ -36,11 +36,12 @@
 
 typedef struct {
   bool (*read)(uint8_t drive, uint32_t offset, uint8_t *buffer, uint16_t len);
+  bool (*write)(uint8_t drive, uint32_t offset, const uint8_t *buffer, uint16_t len);
   void (*send)(const uint8_t *data, uint16_t len);
 } cbmdos_io_t;
 
 bool cbmdos_init(const cbmdos_io_t *io); // false if there is no memory
-void cbmdos_mount(uint8_t drive, uint32_t size); // 0 to unmount
+void cbmdos_mount(uint8_t drive, uint32_t size, bool writable); // size 0 to unmount
 void cbmdos_message(uint8_t type, uint8_t value);
 void cbmdos_poll(void);                          // after the messages available
 
