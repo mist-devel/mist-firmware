@@ -45,6 +45,7 @@ typedef struct {
   uint32_t size;
   uint8_t tracks;
   bool writable;
+  bool autoboot;                // the boot program of a D81 waits for the next sector
   char status[40];
   uint8_t status_len, status_pos;
   channel_t ch[CHANNELS];
@@ -149,6 +150,7 @@ static bool locate(uint8_t drive, uint8_t track, uint8_t sec, uint32_t *offset) 
 static bool read_sector(uint8_t drive, uint8_t track, uint8_t sec) {
   uint32_t offset;
 
+  drives[drive].autoboot = false;
   if (!locate(drive, track, sec, &offset)) return false;
   if (sector_drive == drive && sector_offset == offset) return true;
   sector_drive = 0xff;
@@ -161,6 +163,7 @@ static bool read_sector(uint8_t drive, uint8_t track, uint8_t sec) {
 static bool write_sector(uint8_t drive, uint8_t track, uint8_t sec, const uint8_t *data) {
   uint32_t offset;
 
+  drives[drive].autoboot = false;
   if (!drives[drive].writable || !locate(drive, track, sec, &offset)) return false;
   if (data != sector && sector_drive == drive && sector_offset == offset) sector_drive = 0xff;
   return io->write(drive, offset, data, 256);
@@ -557,6 +560,26 @@ static bool find_file(uint8_t drive, const uint8_t *pattern, char type, uint8_t 
     s = sector[1];
   }
   return false;
+}
+
+// The 1581 runs the USR file COPYRIGHT CBM 86 after a reset. In the CP/M disks,
+// that have the CP/M directory in the boot sector, it changes the next sector
+// read when it is 1,0: LDX #track, STX $0B,Y, LDX #sector, STX $0C,Y
+static void autoboot_sector(uint8_t drive, uint8_t *track, uint8_t *sec) {
+  const uint8_t *code = &sector[0x36];
+  uint8_t t, s;
+
+  if (!find_file(drive, (const uint8_t *)"COPYRIGHT CBM 86", 'U', &t, &s) || !read_sector(drive, t, s)) return;
+  if (code[0] != 0xa2 || code[2] != 0x96 || code[3] != 0x0b ||
+      code[4] != 0xa2 || code[6] != 0x96 || code[7] != 0x0c) return;
+  *track = code[1];
+  *sec = code[5];
+}
+
+// For the direct access commands
+static bool read_block(uint8_t drive, uint8_t track, uint8_t sec) {
+  if (drives[drive].autoboot && track == 1 && !sec) autoboot_sector(drive, &track, &sec);
+  return read_sector(drive, track, sec);
 }
 
 // A new file, one to replace or one to continue
@@ -1122,8 +1145,10 @@ static void disk_command(uint8_t c0) {
 ////////////////// Burst commands //////////////////
 
 static uint8_t burst_status(uint8_t code) {
-  // D81 disks are MFM with sectors of 512 bytes
-  return code | (drives[burst.drive].type == IMG_D81 ? 0xa0 : 0);
+  // In the 1581 without errors is 0, and bit 5 is for sectors of 512 bytes. Bit 7 is
+  // not set: for CP/M it is a disk of other computer
+  if (drives[burst.drive].type == IMG_D81) return 0x20 | (code == 1 ? 0 : code);
+  return code;
 }
 
 static void burst_end(void) {
@@ -1381,6 +1406,10 @@ static void run_command(void) {
   status_ok(d);
   if (c0 == 'I') {
     sector_drive = 0xff;
+    if (d->type == IMG_D81 && read_sector(cur, 40, 1) && (sector[7] & 0x80)) {
+      status_version(d);
+      d->autoboot = true;
+    }
   } else if (c0 == 'U' && input_len > 1) {
     switch (input[1]) {
       case '1': case 'A':
@@ -1388,7 +1417,7 @@ static void run_command(void) {
           set_status(d, 30, "SYNTAX ERROR", 0, 0);
         } else if (!(ch = get_channel(d, v[0])) || ch->mode != CH_BUFFER) {
           set_status(d, 70, "NO CHANNEL", 0, 0);
-        } else if (!read_sector(cur, v[2], v[3])) {
+        } else if (!read_block(cur, v[2], v[3])) {
           set_status(d, 66, "ILLEGAL TRACK OR SECTOR", v[2] % 100, v[3] % 100);
         } else {
           memcpy(ch->buffer, sector, 256);
@@ -1409,6 +1438,7 @@ static void run_command(void) {
         if (input_len > 2 && (c2 == '+' || c2 == '-')) break;   // bus speed
         reset_drive(d);
         status_version(d);
+        if (input[1] == ':' || input[1] == 'J') d->autoboot = (d->type == IMG_D81);
         break;
       case '0':
         break;                  // modes of the 1571
@@ -1424,7 +1454,7 @@ static void run_command(void) {
   } else if (c0 == 'B' && input_len > 2 && c2 == 'R') {
     if (get_numbers(&input[3], v, 4) < 4 || !(ch = get_channel(d, v[0])) || ch->mode != CH_BUFFER) {
       set_status(d, 70, "NO CHANNEL", 0, 0);
-    } else if (!read_sector(cur, v[2], v[3])) {
+    } else if (!read_block(cur, v[2], v[3])) {
       set_status(d, 66, "ILLEGAL TRACK OR SECTOR", v[2] % 100, v[3] % 100);
     } else {
       memcpy(ch->buffer, sector, 256);
@@ -1586,6 +1616,7 @@ void cbmdos_message(uint8_t type, uint8_t value) {
       for (uint8_t i = 0; i < CBMDOS_DRIVES; i++) {
         reset_drive(&drives[i]);
         if (drives[i].type != IMG_NONE) status_version(&drives[i]);
+        drives[i].autoboot = (drives[i].type == IMG_D81);
       }
       opening = false;
       input_len = 0;
@@ -1674,6 +1705,7 @@ void cbmdos_mount(uint8_t drive, uint32_t size, bool writable) {
   sector_drive = 0xff;
   d->size = size;
   d->writable = writable;
+  d->autoboot = false;
   // With or without the error bytes at the end
   if (size == 174848 || size == 175531) { d->type = IMG_D64; d->tracks = 35; }
   else if (size == 196608 || size == 197376) { d->type = IMG_D64; d->tracks = 40; }
