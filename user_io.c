@@ -40,6 +40,9 @@
 #include "it6613/HDMI_TX.h"
 #endif
 #include "serial_sink.h"
+#ifdef HAVE_IEC
+#include "iec.h"
+#endif
 
 // up to 16 key can be remapped
 #define MAX_REMAP  16
@@ -389,6 +392,9 @@ void user_io_init_core() {
 
 #ifdef HAVE_SATURN
 		if (core_features & FEAT_SATURN) saturn_init();
+#endif
+#ifdef HAVE_IEC
+		if (core_features & FEAT_IEC) iec_init();
 #endif
 		// check if there's a <core>.rom or <core>.r0[1-6] present, send it via index 0-6
 		for (int i = 0; i < 7; i++) {
@@ -1612,6 +1618,10 @@ void user_io_poll() {
 		pcecd_poll();
 	if((core_type == CORE_TYPE_8BIT) && (core_features & FEAT_NEOCD))
 		neocd_poll();
+#ifdef HAVE_IEC
+	if((core_type == CORE_TYPE_8BIT) && (core_features & FEAT_IEC))
+		iec_poll();
+#endif
 #ifdef HAVE_SATURN
 	if((core_type == CORE_TYPE_8BIT) && (core_features & FEAT_SATURN))
 		saturn_poll();
