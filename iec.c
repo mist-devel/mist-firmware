@@ -8,6 +8,8 @@
  * the slots 0 (device 8) and 1 (device 9).
  */
 
+#ifdef HAVE_IEC
+
 #include <stdio.h>
 #include <string.h>
 
@@ -135,3 +137,5 @@ void iec_poll() {
     unsaved = 0;
   }
 }
+
+#endif // HAVE_IEC

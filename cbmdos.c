@@ -8,6 +8,8 @@
  * deleted file are free when it is not in the directory.
  */
 
+#ifdef HAVE_IEC
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -1716,3 +1718,5 @@ void cbmdos_mount(uint8_t drive, uint32_t size, bool writable) {
   if (d->type != IMG_NONE) status_version(d);
   send_devices();
 }
+
+#endif // HAVE_IEC
