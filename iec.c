@@ -8,6 +8,8 @@
  * the slots 0 (device 8) and 1 (device 9).
  */
 
+#ifdef HAVE_IEC
+
 #include <stdio.h>
 #include <string.h>
 
@@ -21,10 +23,14 @@
 
 #define IEC_CHANNEL    3
 #define QUEUE_SIZE     128    // power of 2
+#define SAVE_TIME      100    // ms without activity to write it to the card
 #define LED_TIME       300    // ms, longer than the time between data requests
 
 static uint8_t queue[QUEUE_SIZE];
 static uint8_t queue_wr, queue_rd;
+
+static uint8_t unsaved;         // drives with data that can be in memory only
+static unsigned long save_timer;
 
 static bool enabled;
 static bool led_on;
@@ -47,14 +53,26 @@ static bool iec_read(uint8_t drive, uint32_t offset, uint8_t *buffer, uint16_t l
   FIL *file = &sd_image[drive].file;
   UINT br;
 
-  return f_lseek(file, offset) == FR_OK && f_read(file, buffer, len, &br) == FR_OK && br == len;
+  if (f_lseek(file, offset) == FR_OK && f_read(file, buffer, len, &br) == FR_OK && br == len) return true;
+  iprintf("IEC device %d: cannot read at %lu\n", drive + 8, (unsigned long)offset);
+  return false;
+}
+
+static bool iec_write(uint8_t drive, uint32_t offset, const uint8_t *buffer, uint16_t len) {
+  FIL *file = &sd_image[drive].file;
+  UINT bw;
+
+  unsaved |= 1 << drive;
+  if (f_lseek(file, offset) == FR_OK && f_write(file, buffer, len, &bw) == FR_OK && bw == len) return true;
+  iprintf("IEC device %d: cannot write at %lu\n", drive + 8, (unsigned long)offset);
+  return false;
 }
 
 static void iec_send(const uint8_t *data, uint16_t len) {
   user_io_serial_tx((char *)data, len);
 }
 
-static const cbmdos_io_t iec_io = {iec_read, iec_send};
+static const cbmdos_io_t iec_io = {iec_read, iec_write, iec_send};
 
 void iec_init() {
   static bool registered = false;
@@ -63,6 +81,7 @@ void iec_init() {
   queue_wr = queue_rd = 0;
   memset(mounted, 0, sizeof(mounted));
   led_on = false;
+  unsaved = 0;
   enabled = cbmdos_init(&iec_io);
   iprintf("IEC drives %s\n", enabled ? "enabled" : "disabled, no memory");
 }
@@ -79,8 +98,8 @@ static void iec_check_images() {
     mounted[i].valid = valid;
     mounted[i].cluster = image->file.obj.sclust;
     mounted[i].size = f_size(&image->file);
-    cbmdos_mount(i, valid ? mounted[i].size : 0);
-    iprintf("IEC device %d: %s\n", i + 8, valid ? "image mounted" : "no image");
+    cbmdos_mount(i, valid ? mounted[i].size : 0, image->file.flag & FA_WRITE);
+    iprintf("IEC device %d: %s\n", i + 8, !valid ? "no image" : image->file.flag & FA_WRITE ? "image mounted" : "image mounted, read only");
   }
 }
 
@@ -110,4 +129,13 @@ void iec_poll() {
   }
   cbmdos_poll();
   iec_led(active);
+
+  if (active) save_timer = GetTimer(SAVE_TIME);
+  else if (unsaved && CheckTimer(save_timer)) {
+    for (uint8_t i = 0; i < CBMDOS_DRIVES; i++)
+      if ((unsaved & (1 << i)) && sd_image[i].valid) f_sync(&sd_image[i].file);
+    unsaved = 0;
+  }
 }
+
+#endif // HAVE_IEC
