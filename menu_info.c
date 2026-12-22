@@ -21,6 +21,7 @@
 #include "menu_info.h"
 #include "fat_compat.h"
 #include "menu.h"
+#include "user_io.h"
 #include "osd.h"
 #include "debug.h"
 
@@ -134,11 +135,11 @@ void menu_info_open(const char *core_id)
 	menu_debugf("menu_info_open: %s\n", core_id);
 	if (core_id && core_id[0]) {
 		int core_namelen = strlen(core_id);
-		char info_filename[core_namelen + strlen(SUFFIX) + 1];
-		info_filename[0] = 0;
-		strcat(info_filename, "/");
-		strcat(info_filename, core_id);
-		strcat(info_filename, SUFFIX);
+		char name[core_namelen + strlen(SUFFIX) + 1];
+		char info_filename[FF_LFN_BUF + 1];
+		strcpy(name, core_id);
+		strcat(name, SUFFIX);
+		user_io_find_core_file(info_filename, name);
 		menu_debugf("Info file to look for: '%s'\n", info_filename);
 		if (f_open(&infofile, info_filename, FA_READ) == FR_OK) {
 			SetupMenu(&getmenupage, &getmenuitem, NULL);

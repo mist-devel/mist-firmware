@@ -40,12 +40,12 @@ const ini_var_t core_ini_local_vars[] = {
 	{"JOYSTICK_REMAP", (void*)virtual_joystick_remap, CUSTOM_HANDLER, 0, 0, 1}
 };
 
-static char settings_setup(ini_cfg_t *ini, char global) {
+static char settings_setup(ini_cfg_t *ini, char global, char save) {
 	if(global) {
 		ini->filename = "/MISTCFG.INI";
 	} else {
 		if(user_io_core_type() == CORE_TYPE_8BIT &&
-		   !user_io_create_config_name(s, "CFG", CONFIG_ROOT)) {
+		   !(save ? user_io_save_config_name(s, "CFG") : user_io_find_config_name(s, "CFG"))) {
 			ini->filename = s;
 		} else {
 			return 0;
@@ -62,7 +62,7 @@ static char settings_setup(ini_cfg_t *ini, char global) {
 unsigned char settings_load(char global)
 {
 	ini_cfg_t core_ini_cfg;
-	if (!settings_setup(&core_ini_cfg, global))
+	if (!settings_setup(&core_ini_cfg, global, false))
 		return 0;
 
 	ini_parse(&core_ini_cfg, 0, global ? 1 : 2);
@@ -73,10 +73,11 @@ unsigned char settings_load(char global)
 unsigned char settings_save(char global)
 {
 	ini_cfg_t core_ini_cfg;
-	if (!settings_setup(&core_ini_cfg, global))
+	if (!settings_setup(&core_ini_cfg, global, true))
 		return 0;
 	if (!global) status = user_io_8bit_set_status(0,0);
 	virtual_joystick_remap_init(true);
+	iprintf("Saving settings to %s\n", core_ini_cfg.filename);
 	ini_save(&core_ini_cfg, global ? 1 : 2);
 	return 1;
 }
