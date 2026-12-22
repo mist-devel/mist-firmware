@@ -480,7 +480,7 @@ void ConfigCPU(unsigned char cpu)
     if(minimig_v1())
       spi_osd_cmd(MM1_OSDCMDCFGCPU | (cpu & 0x03));		//CPU
     else 
-      spi_osd_cmd8(OSD_CMD_CPU, cpu & 0x0f);
+      spi_osd_cmd8(OSD_CMD_CPU, cpu);
 }
 
 void ConfigChipset(unsigned char chipset)
@@ -489,7 +489,7 @@ void ConfigChipset(unsigned char chipset)
     if(minimig_v1()) 
       spi_osd_cmd(MM1_OSDCMDCFGCHP | (chipset & 0x0F));
     else
-      spi_osd_cmd8(OSD_CMD_CHIP, chipset & 0x1f);
+      spi_osd_cmd8(OSD_CMD_CHIP, chipset & 0x7f);
 }
 
 void ConfigFloppy(unsigned char drives, unsigned char speed)
@@ -519,7 +519,7 @@ void ConfigAutofire(unsigned char autofire)
     if(minimig_v1())
       spi_osd_cmd(MM1_OSDCMDAUTOFIRE | (autofire & 0x03));
     else
-      spi_osd_cmd8(OSD_CMD_JOY, autofire & 0x0F);
+      spi_osd_cmd8(OSD_CMD_JOY, autofire & 0x3F);
 }
 
 void ConfigFeatures(unsigned char audiofiltermode, unsigned char powerledoffstate)

@@ -899,7 +899,7 @@ page_keys:
 				case 33: {
 					int _config_turbo = (config.cpu >> 2) & 0x3;
 					_config_turbo += 1;
-					config.cpu = (config.cpu & 0x3) | ((_config_turbo & 0x3) << 2);
+					config.cpu = (config.cpu & 0xf3) | ((_config_turbo & 0x3) << 2);
 					ConfigCPU(config.cpu);
 					}
 					break;
