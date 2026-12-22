@@ -25,6 +25,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "barriers.h"
 #include "fat_compat.h"
 #include "firmware.h"
+#include "recovery.h"
 
 #ifndef FW_ID
 #define FW_ID "MNMGUPG"
@@ -76,9 +77,10 @@ unsigned char CheckFirmware(char *name)
             iprintf("Calculated header CRC : %08lX\r", crc);
             if (pUpgrade->crc == crc)
             {
-                if (strncmp((const char*)pUpgrade->id, FW_ID, 7) == 0 && pUpgrade->id[7] == 0)
+                if (fw_header_fields_ok(pUpgrade->id, FW_ID, pUpgrade->rom.base,
+                                        pUpgrade->rom.size, f_size(&file),
+                                        sizeof(UPGRADE)))
                 {
-                    if (pUpgrade->rom.size == f_size(&file) - sizeof(UPGRADE))
                     {
                         rom_size = pUpgrade->rom.size;
                         rom_crc = pUpgrade->rom.crc;
@@ -106,9 +108,8 @@ unsigned char CheckFirmware(char *name)
                         }
                         else iprintf("ROM CRC mismatch! from header: %08lX, calculated: %08lX\r", rom_crc, ~crc);
                     }
-                    else iprintf("ROM size mismatch! from header: %lu, from file: %llu\r", pUpgrade->rom.size, f_size(&file)-sizeof(UPGRADE));
                 }
-                else iprintf("Invalid upgrade file header!\r");
+                else iprintf("Invalid upgrade file header or ROM size out of flash bounds!\r");
             }
             else iprintf("Header CRC mismatch! from header: %08lX, calculated: %08lX\r", pUpgrade->crc, crc);
           }
@@ -166,6 +167,12 @@ RAMFUNC void WriteFirmware(char *name)
         return;
     }
     size = f_size(&file) - sizeof(UPGRADE);
+    // Anti-brick gate: never program past the physical 1 MiB flash,
+    // even if the file changed after CheckFirmware validated it.
+    if (!fw_rom_size_ok((unsigned long)size)) {
+        f_close(&file);
+        return;
+    }
     // All interrupts have to be disabled.
     arch_irq_disable();
 //    asm volatile ("mrs r12, CPSR; orr r12, r12, #0xC0; msr CPSR_c, r12"

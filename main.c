@@ -71,6 +71,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "qspi.h"
 #endif
 #include "eth.h"
+#define RECOVERY_TARGET 1
+#include "recovery.h"
 
 #ifndef _WANT_IO_LONG_LONG
 #error "newlib lacks support of long long type in IO functions. Please use a toolchain that was compiled with option --enable-newlib-io-long-long."
@@ -210,6 +212,10 @@ int main(void)
     eth_init();
 
     ChangeDirectoryName("/");
+
+    // Anti-brick early recovery: no-op unless Menu button held at
+    // boot and a valid /RECOVERY.UPG is confirmed (see recovery.c).
+    recovery_early_check();
 
     arc_reset();
 
