@@ -119,34 +119,36 @@ int eth_poll()
 		timerMAC = GetTimer(2000);
 	}
 
-	if (!link) return 0;
-
-	net_poll();
+	if (link) net_poll();
 
 	uint32_t status = user_io_eth_get_status();
+	bool new_nic = (NIC_ID(status) == 0xa8);
 
-	if(status != old_status) {
+	if ((status != old_status) && !new_nic) {
 		eth_debug("fpga status changed to cmd %x, eq=%d, prx=%d, ptx=%d, len=%d",
-		  status >> 24, (status & 0x40000)?1:0, (status & 0x20000)?1:0,
-		  (status & 0x10000)?1:0, status & 0xffff);
+			status >> 24, !!(status & 0x40000), !!(status & 0x20000),
+			!!(status & 0x10000), status & 0xffff);
 		old_status = status;
 	}
 
-	if((status >> 24) == 0xa5) {
+	if ((new_nic && (status & NIC_TX_RDY)) || ((status >> 24) == 0xa5)) {
 		uint16_t len = status & 0xffff;
 
-		if(len <= MAX_FRAMELEN) {
+		if (len <= MAX_FRAMELEN) {
 			user_io_eth_receive_tx_frame(sector_buffer, len);
-			//iprintf("sending packet: %d bytes\n", len);
-			//hexdump(sector_buffer, len, 0);
-			ethd_send(&ethd, 0, sector_buffer, len, 0);
+
+			if (link) {
+				//iprintf("sending packet: %d bytes\n", len);
+				//hexdump(sector_buffer, len, 0);
+				ethd_send(&ethd, 0, sector_buffer, len, 0);
+			}
 		}
 	}
 
-	uint8_t core_ready = !(status & 0x20000);
+	uint8_t core_ready = (new_nic && (status & NIC_RX_RDY)) || !(status & 0x20000);
 	uint8_t budget = net_active() ? 16 : 1;
 
-	while (budget-- && (core_ready || net_active())) {
+	while (link && budget-- && (core_ready || net_active())) {
 		uint32_t recv_size = 0;
 		if (ethd_poll(&ethd, 0, sector_buffer, SECTOR_BUFFER_SIZE, &recv_size) != ETH_OK || !recv_size) break;
 
