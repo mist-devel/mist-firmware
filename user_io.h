@@ -242,6 +242,12 @@ void user_io_kbd(unsigned char m, unsigned char *k, uint8_t priority, unsigned s
 #define CONFIG_ROOT 1   // create config filename in the root directory
 #define CONFIG_VHD  2   // create config filename according to VHD= in arc file
 char user_io_create_config_name(char *s, const char *ext, char flags);
+void user_io_set_core_dir(const char *dir);
+void user_io_core_dir_from_name(void);
+void user_io_core_dir_from_ini(void);
+char user_io_find_core_file(char *path, const char *name);
+char user_io_find_config_name(char *s, const char *ext);
+char user_io_save_config_name(char *s, const char *ext);
 void user_io_digital_joystick(unsigned char, unsigned char);
 void user_io_digital_joystick_ext(unsigned char, uint32_t);
 void user_io_analog_joystick(unsigned char, char, char, char, char);

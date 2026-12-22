@@ -42,6 +42,7 @@ typedef struct {
   uint8_t amiga_mod_keys;
   uint8_t usb_storage;
   uint8_t usb_serial;
+  uint8_t core_name_dir;
 #ifdef CONFIG_HAVE_ETH
   uint8_t ftp_enable;
   uint8_t ftp_readonly;
@@ -56,6 +57,7 @@ typedef struct {
 
 //// functions ////
 void mist_ini_parse();
+const char *mist_ini_core_dir();
 
 
 //// global variables ////
