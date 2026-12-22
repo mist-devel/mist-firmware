@@ -4,8 +4,8 @@
  * explicitly holds the OSD/Menu button at boot AND a valid
  * /RECOVERY.UPG is present on SD AND confirms with the RESET button.
  *
- * The ATSAMV71N20B on SiDi128 has 1 MiB of internal flash
- * (linker hw/ATSAMV71/flash.ld LENGTH = 1M).  An upgrade image larger
+ * The ATSAMV71N20B on SiDi128 has 1 MiB of internal flash; the
+ * AT91SAM7S256 on MiST has 256 KiB.  An upgrade image larger
  * than that must be rejected before any flash write: the stock
  * WriteFirmware loop had no bound and would program past the end of
  * flash.  No alignment requirement is imposed: the stock
@@ -18,7 +18,11 @@
 #include <stdint.h>
 #include <string.h>
 
+#ifdef CONFIG_CHIP_SAMV71
 #define FW_FLASH_MAX_SIZE (1024UL * 1024UL) /* ATSAMV71N20B: 1 MiB */
+#else
+#define FW_FLASH_MAX_SIZE (256UL * 1024UL)  /* AT91SAM7S256: 256 KiB */
+#endif
 
 /* ROM image size gate: non-empty and fits the physical flash. */
 static inline int fw_rom_size_ok(uint32_t rom_size)
@@ -75,8 +79,14 @@ static inline recovery_action_t recovery_decide(int button_held,
 #ifdef RECOVERY_TARGET
 /* Early-boot check, called from main() after the SD/FAT is mounted
  * (FindDrive) and before heavy init (font/user_io/FPGA).  No-op in
- * the normal case. */
+ * the normal case.  recovery.c is only built for SAMV71
+ * (Makefile.SAMV71), so other targets get an empty stub: the
+ * default AT91SAM7S256 build (CI "make") must still link. */
+#ifdef CONFIG_CHIP_SAMV71
 void recovery_early_check(void);
+#else
+static inline void recovery_early_check(void) {}
+#endif
 #endif
 
 #endif /* RECOVERY_H */

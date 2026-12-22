@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <string.h>
+#define CONFIG_CHIP_SAMV71 1 /* test the 1 MiB SAMV71 gate */
 #include "../recovery.h"
 static int pass=0, fail=0;
 #define T(name,cond) do{ if(cond){pass++;printf("PASS %s\n",name);}else{fail++;printf("FAIL %s\n",name);} }while(0)
