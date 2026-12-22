@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#define BIT(nr)   (1UL << (nr))
 #define MIN(a, b) (((a) < (b)) ? (a) : (b))
 
 unsigned char decval(unsigned char in, unsigned char min, unsigned char max);

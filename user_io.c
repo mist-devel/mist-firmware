@@ -704,7 +704,9 @@ static uint8_t user_io_kbdled_get_status(void) {
 uint32_t user_io_eth_get_status(void) {
 	uint32_t s;
 
-	spi_uio_cmd_cont(UIO_ETH_STATUS);
+	spi_uio_cmd_cont(
+		(core_type == CORE_TYPE_MINIMIG2) ? UIO_ETH_STATUS2
+			: UIO_ETH_STATUS);
 	s = spi_in();
 	s = (s<<8) | spi_in();
 	s = (s<<8) | spi_in();
@@ -717,7 +719,7 @@ uint32_t user_io_eth_get_status(void) {
 // read ethernet frame from FPGAs ethernet tx buffer
 void user_io_eth_receive_tx_frame(uint8_t *d, uint16_t len) {
 	spi_uio_cmd_cont(UIO_ETH_FRM_IN);
-	while(len--) *d++=spi_in();
+	while(len--) *d++ = spi_in();
 	DisableIO();
 }
 
@@ -725,8 +727,8 @@ void user_io_eth_receive_tx_frame(uint8_t *d, uint16_t len) {
 void user_io_eth_send_rx_frame(uint8_t *s, uint16_t len) {
 	spi_uio_cmd_cont(UIO_ETH_FRM_OUT);
 	while(len--) SPI(*s++);
-	//spi_write(s, len);
-	spi8(0);     // one additional byte to allow fpga to store the previous one
+	if(core_type != CORE_TYPE_MINIMIG2)
+		spi8(0); // one additional byte to allow fpga to store the previous one
 	DisableIO();
 }
 
