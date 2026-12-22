@@ -9,6 +9,7 @@
 #include <inttypes.h>
 #include <stdbool.h>
 #include "fat_compat.h"
+#include "utils.h"
 
 #define UIO_STATUS      0x00
 #define UIO_BUT_SW      0x01
@@ -30,7 +31,8 @@
 #define UIO_MIDI_OUT    0x07
 #define UIO_MIDI_IN     0x08
 #define UIO_ETH_MAC     0x09
-#define UIO_ETH_STATUS  0x0a
+#define UIO_ETH_STATUS  0x0a  // legacy
+#define UIO_ETH_STATUS2 0x2a
 #define UIO_ETH_FRM_IN  0x0b
 #define UIO_ETH_FRM_OUT 0x0c
 #define UIO_SERIAL_STAT 0x0d
@@ -192,6 +194,11 @@
 #define UIO_PRIORITY_KEYBOARD 0 
 #define UIO_PRIORITY_GAMEPAD  1
 
+// NIC status word layout
+#define NIC_TX_COUNT(s)     ((s) & 0x7ffUL)     // Frame size to xmit
+#define NIC_RX_RDY          BIT(16)             // RX buffer is ready
+#define NIC_TX_RDY          BIT(17)             // TX buffer is ready
+#define NIC_ID(s)           ((s) >> 24)         // Hardware Id
 
 // serial status data type returned from the core 
 typedef struct {
