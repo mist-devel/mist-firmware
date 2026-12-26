@@ -32,6 +32,10 @@
 #define COPPER_ADDRESS  0x8e680
 #define COPPER_FILE     "MINIMIG.COP"
 
+#define DRVSND_SIZE     0x40000
+#define DRVSND_ADDRESS  0xeb0000
+#define DRVSND_FILE     "DRIVESND.BIN"
+
 #define BLITS           64
 
 //// functions ////

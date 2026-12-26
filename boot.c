@@ -12,6 +12,7 @@
 #include "fat_compat.h"
 #include "font.h"
 #include "cd32.h"
+#include "utils.h"
 
 // TODO!
 #define SPIN() asm volatile ( "mov r0, r0\n\t" \
@@ -306,6 +307,36 @@ static void BootCustomInit()
   mem_upload_fini(); 
 }
 
+static void BootDriveSounds()
+{
+  FIL file;
+  int x;
+  int i=0;
+  int adr;
+  FSIZE_t fs;
+
+  if (f_open(&file, DRVSND_FILE, FA_READ) == FR_OK) {
+    fs = f_size(&file);
+    fs = MIN(DRVSND_SIZE, fs);
+    FileReadBlock(&file, sector_buffer);
+    mem_upload_init(DRVSND_ADDRESS);
+    adr = DRVSND_ADDRESS;
+    for (x=0; x<fs/2; x++) {
+      if (i == 512) {
+        mem_upload_fini();
+        FileReadBlock(&file, sector_buffer);
+        mem_upload_init(adr);
+        i = 0;
+      }
+      SPI(sector_buffer[i++]);
+      SPI(sector_buffer[i++]);
+      SPIN(); SPIN(); SPIN(); SPIN();
+      adr += 2;
+    }
+    mem_upload_fini();
+    f_close(&file);
+  }
+}
 
 //// BootInit() ////
 void BootInit()
@@ -317,6 +348,7 @@ void BootInit()
   BootUploadBall();
   BootUploadCopper();
   BootCustomInit();
+  BootDriveSounds();
   //int i;
   //char s[3];
   //s[1] = 'A';
