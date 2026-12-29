@@ -25,14 +25,18 @@
 #include "osd.h"
 #include "debug.h"
 
+#define CHAR_IS_CR(c)       (((c) == '\r'))
 #define CHAR_IS_EOL(c)      (((c) == '\n'))
 
 #define LINE_SIZE 29
 #define PAGE_SIZE 512
 
+// From menu.c - needed to reset cursor position when opening the info menu
+extern unsigned char menusub;
+
 static FIL infofile;
 static int16_t last_idx = -1;
-static char line[LINE_SIZE];
+static char line[LINE_SIZE + 1];
 static int curr_page = -1;
 static int curr_page_pos = 0;
 static int curr_file_size = -1;
@@ -40,6 +44,7 @@ static int curr_file_size = -1;
 static char nextchar()
 {
 	UINT br;
+	char c;
 	if (curr_file_size < 0) {
 		curr_file_size = (int) f_size(&infofile);
 	}
@@ -59,20 +64,24 @@ static char nextchar()
 			return 0;
 		}
 	}
-	return sector_buffer[curr_page_pos++];
+	c = sector_buffer[curr_page_pos];
+	if (c) curr_page_pos++;
+	return c;
 }
 
 static char *nextline()
 {
 	int pos = 0;
+	char v;
 	while (pos < LINE_SIZE) {
-		char v = nextchar();
+		v = nextchar();
 		if (!v || CHAR_IS_EOL(v)) {
 			break;
 		} else {
-			line[pos++] = v;
+			if (!CHAR_IS_CR(v)) line[pos++] = v;
 		}
 	}
+	if (!pos && CHAR_IS_EOL(v)) line[pos++] = ' ';
 	line[pos] = 0;
 	menu_debugf("Pos: %d, Line: %s\n", pos, line);
 	return line;
@@ -85,7 +94,7 @@ static char* infoline(uint8_t idx)
 	int from;
 	if (idx != last_idx + 1) {
 		//Restart
-		menu_debugf("Restart on %d != %d!!\n", idx, last_idx + 1);
+		menu_debugf("Restart on %d != %d\n", idx, last_idx + 1);
 		curr_page = -1;
 		from = 0;
 	} else {
@@ -96,19 +105,19 @@ static char* infoline(uint8_t idx)
 	return p;
 }
 
-
 static char getmenuitem(uint8_t idx, char action, menu_item_t *item)
 {
-	char *str;
 	if (action == MENU_ACT_GET) {
 		menu_debugf("getmenuitem %d\n", idx);
-		str = infoline(idx);
-		item->item = str;
-		item->active = (str[0] != 0);
-		return item->active;
-	} else {
-		return 0;
+		item->stipple = 0;
+		item->active = 1;
+	        item->page = 0;
+		item->newpage = 0;
+	        item->newsub = 0;
+		item->item = infoline(idx);
+		return (item->item[0] != 0);
 	}
+	return 0;
 }
 
 static char getmenupage(uint8_t idx, char action, menu_page_t *page) 
@@ -133,6 +142,7 @@ void menu_info_open(const char *core_id)
 	menu_debugf("menu_info_open: %s\n", core_id);
 	if (core_id && core_id[0]) {
 		if (user_io_open_core_file(&infofile, "info") == FR_OK) {
+			menusub = 0;
 			SetupMenu(&getmenupage, &getmenuitem, NULL);
 		}
 	}
