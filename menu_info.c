@@ -30,8 +30,6 @@
 #define LINE_SIZE 29
 #define PAGE_SIZE 512
 
-static const char* SUFFIX = ".info";
-
 static FIL infofile;
 static int16_t last_idx = -1;
 static char line[LINE_SIZE];
@@ -134,17 +132,8 @@ void menu_info_open(const char *core_id)
 {
 	menu_debugf("menu_info_open: %s\n", core_id);
 	if (core_id && core_id[0]) {
-		int core_namelen = strlen(core_id);
-		char name[core_namelen + strlen(SUFFIX) + 1];
-		char info_filename[FF_LFN_BUF + 1];
-		strcpy(name, core_id);
-		strcat(name, SUFFIX);
-		user_io_find_core_file(info_filename, name);
-		menu_debugf("Info file to look for: '%s'\n", info_filename);
-		if (f_open(&infofile, info_filename, FA_READ) == FR_OK) {
+		if (user_io_open_core_file(&infofile, "info") == FR_OK) {
 			SetupMenu(&getmenupage, &getmenuitem, NULL);
-		} else {
-			iprintf("Unable to open info file %s\n", info_filename);
 		}
 	}
 }

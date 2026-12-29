@@ -204,22 +204,6 @@ char minimig_v2() {
 	return(core_type == CORE_TYPE_MINIMIG2);
 }
 
-char user_io_create_config_name(char *s, const char *ext, char flags) {
-	char *p = 0;
-	if (flags & CONFIG_VHD) p = arc_get_vhdname();
-	if (!p || !*p) p = user_io_get_core_name();
-	if(p[0]) {
-		if (flags & CONFIG_ROOT) strcpy(s,"/"); else s[0] = 0;
-		strcat(s, p);
-		if (ext) {
-			strcat(s,".");
-			strcat(s,ext);
-		}
-		return 0;
-	}
-	return 1;
-}
-
 // directory of the core (.rbf or .arc) in use, "/" if it is the root
 static char core_dir[FF_LFN_BUF + 1] = "/";
 static char core_dir_from_ini; // set with CORE_DIR in mist.ini
@@ -235,60 +219,40 @@ static char core_dir_is_root() {
 	return !core_dir[0] || !core_dir[1];
 }
 
-static char file_exists(const char *path) {
-	FIL file;
-
-	if (f_open(&file, path, FA_READ) != FR_OK) return 0;
-	f_close(&file);
+char user_io_create_config_name(char *s, const char *ext, char flags) {
+	char *p = 0;
+	if (flags & CONFIG_VHD) p = arc_get_vhdname();
+	if (!p || !*p) p = user_io_get_core_name();
+	if(p[0]) {
+		s[0] = 0;
+		// a path that is too long is replaced by the root
+		if ((flags & CONFIG_COREDIR) && !core_dir_is_root() && strlen(core_dir) + strlen(p) + 6 <= FF_LFN_BUF)
+			strcpy(s, core_dir);
+		if (flags & (CONFIG_ROOT | CONFIG_COREDIR)) strcat(s, "/");
+		strcat(s, p);
+		if (ext) {
+			strcat(s,".");
+			strcat(s,ext);
+		}
+		return 0;
+	}
 	return 1;
 }
 
-// Full path of a file in the directory of the core. 'path' has FF_LFN_BUF + 1 bytes.
-static void core_file_path(char *path, const char *name) {
-	path[0] = 0;
-	if (!core_dir_is_root() && strlen(core_dir) + strlen(name) + 1 <= FF_LFN_BUF)
-		strcpy(path, core_dir);
-	strcat(path, "/");
-	strcat(path, name);
-}
+// Open <core>.<ext> from the directory of the core or, if it is not there, from the root.
+// The path is left in 's'.
+FRESULT user_io_open_core_file(FIL *file, const char *ext) {
+	static const char flags[] = { CONFIG_COREDIR, CONFIG_ROOT };
 
-// Full path of a file that can be in the directory of the core or in the root,
-// the first one has precedence. Returns 1 if the file exists.
-char user_io_find_core_file(char *path, const char *name) {
-	core_file_path(path, name);
-	if (file_exists(path)) {
-		iprintf("Core file: %s\n", path);
-		return 1;
-	}
-	if (!core_dir_is_root()) {
-		strcpy(path, "/");
-		strcat(path, name);
-		if (file_exists(path)) {
-			iprintf("Core file: %s (not in the core dir)\n", path);
-			return 1;
+	for (int i = 0; i < 2; i++) {
+		if (user_io_create_config_name(s, ext, flags[i])) break;
+		if (f_open(file, s, FA_READ) == FR_OK) {
+			iprintf("Core file: %s\n", s);
+			return FR_OK;
 		}
 	}
-	iprintf("Core file: %s not found\n", name);
-	return 0;
-}
-
-// like user_io_create_config_name, but with the full path of the file to load,
-// from the directory of the core or from the root
-char user_io_find_config_name(char *s, const char *ext) {
-	char name[16+1+3+1];
-
-	if (user_io_create_config_name(name, ext, 0)) return 1;
-	user_io_find_core_file(s, name);
-	return 0;
-}
-
-// the same for the file to save, always in the directory of the core
-char user_io_save_config_name(char *s, const char *ext) {
-	char name[16+1+3+1];
-
-	if (user_io_create_config_name(name, ext, 0)) return 1;
-	core_file_path(s, name);
-	return 0;
+	iprintf("Core file: no %s\n", ext);
+	return FR_NO_FILE;
 }
 
 char user_io_is_8bit_with_config_string() {
@@ -517,11 +481,8 @@ void user_io_init_core() {
 		UINT br;
 		// try to load config
 
-		if(!user_io_find_config_name(s, "CFG")) {
-			iprintf("Loading config %s\n", s);
-
-			if (f_open(&file, s, FA_READ) == FR_OK)  {
-				iprintf("Found config\n");
+		if(user_io_get_core_name()[0]) {
+			if (user_io_open_core_file(&file, "CFG") == FR_OK)  {
 				if(f_size(&file) <= 8) {
 					((unsigned long long*)sector_buffer)[0] = 0;
 					f_read(&file, sector_buffer, f_size(&file), &br);
@@ -567,12 +528,10 @@ void user_io_init_core() {
 			}
 		}
 
-		if(!user_io_find_config_name(s, "RAM")) {
-			// check if there's a <core>.ram present, send it via index -1
-			if (f_open(&file, s, FA_READ) == FR_OK) {
-				data_io_file_tx(&file, -1, "RAM");
-				f_close(&file);
-			}
+		// check if there's a <core>.ram present, send it via index -1
+		if (user_io_open_core_file(&file, "RAM") == FR_OK) {
+			data_io_file_tx(&file, -1, "RAM");
+			f_close(&file);
 		}
 		for (int i = 0; i < SD_IMAGES; i++) {
 			hardfile[i] = &hardfiles[i];

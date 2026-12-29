@@ -40,12 +40,11 @@ const ini_var_t core_ini_local_vars[] = {
 	{"JOYSTICK_REMAP", (void*)virtual_joystick_remap, CUSTOM_HANDLER, 0, 0, 1}
 };
 
-static char settings_setup(ini_cfg_t *ini, char global, char save) {
+static char settings_setup(ini_cfg_t *ini, char global) {
 	if(global) {
 		ini->filename = "/MISTCFG.INI";
 	} else {
-		if(user_io_core_type() == CORE_TYPE_8BIT &&
-		   !(save ? user_io_save_config_name(s, "CFG") : user_io_find_config_name(s, "CFG"))) {
+		if(user_io_core_type() == CORE_TYPE_8BIT) {
 			ini->filename = s;
 		} else {
 			return 0;
@@ -59,10 +58,11 @@ static char settings_setup(ini_cfg_t *ini, char global, char save) {
 	return 1;
 }
 
+// The file of the core is the one in 's', opened by user_io_init_core
 unsigned char settings_load(char global)
 {
 	ini_cfg_t core_ini_cfg;
-	if (!settings_setup(&core_ini_cfg, global, false))
+	if (!settings_setup(&core_ini_cfg, global))
 		return 0;
 
 	ini_parse(&core_ini_cfg, 0, global ? 1 : 2);
@@ -73,7 +73,9 @@ unsigned char settings_load(char global)
 unsigned char settings_save(char global)
 {
 	ini_cfg_t core_ini_cfg;
-	if (!settings_setup(&core_ini_cfg, global, true))
+	if (!settings_setup(&core_ini_cfg, global))
+		return 0;
+	if (!global && user_io_create_config_name(s, "CFG", CONFIG_COREDIR))
 		return 0;
 	if (!global) status = user_io_8bit_set_status(0,0);
 	virtual_joystick_remap_init(true);
