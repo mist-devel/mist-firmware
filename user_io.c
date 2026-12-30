@@ -2902,7 +2902,7 @@ unsigned char user_io_ext_idx(const char *name, const char* ext) {
 }
 
 // Directory where the file selector starts: DIR= of the .arc file, or the directory of the
-// core. /<core name> is used if the core is in the root, or before it with CORE_NAME_DIR=1,
+// core. /<core name> is used if the core is in the root, or before it with CORE_NAME_DIR=0,
 // but not with CORE_DIR.
 void user_io_change_into_core_dir(void) {
 
@@ -2913,7 +2913,7 @@ void user_io_change_into_core_dir(void) {
 		iprintf("File selector: %s (DIR in the arc file)\n", GetDirectoryName());
 		return;
 	}
-	if (!core_dir_from_ini && (mist_cfg.core_name_dir || core_dir_is_root()) &&
+	if (!core_dir_from_ini && (!mist_cfg.core_name_dir || core_dir_is_root()) &&
 	    !user_io_create_config_name(s, 0, CONFIG_ROOT) && enter_dir(s)) {
 		iprintf("File selector: %s (core name)\n", GetDirectoryName());
 		return;
