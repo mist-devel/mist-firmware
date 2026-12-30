@@ -21,6 +21,7 @@
 #include "menu_info.h"
 #include "fat_compat.h"
 #include "menu.h"
+#include "user_io.h"
 #include "osd.h"
 #include "debug.h"
 
@@ -32,8 +33,6 @@
 
 // From menu.c - needed to reset cursor position when opening the info menu
 extern unsigned char menusub;
-
-static const char* SUFFIX = ".info";
 
 static FIL infofile;
 static int16_t last_idx = -1;
@@ -142,18 +141,9 @@ void menu_info_open(const char *core_id)
 {
 	menu_debugf("menu_info_open: %s\n", core_id);
 	if (core_id && core_id[0]) {
-		int core_namelen = strlen(core_id);
-		char info_filename[core_namelen + strlen(SUFFIX) + 1];
-		info_filename[0] = 0;
-		strcat(info_filename, "/");
-		strcat(info_filename, core_id);
-		strcat(info_filename, SUFFIX);
-		menu_debugf("Info file to look for: '%s'\n", info_filename);
-		if (f_open(&infofile, info_filename, FA_READ) == FR_OK) {
+		if (user_io_open_core_file(&infofile, "info") == FR_OK) {
 			menusub = 0;
 			SetupMenu(&getmenupage, &getmenuitem, NULL);
-		} else {
-			iprintf("Unable to open info file %s\n", info_filename);
 		}
 	}
 }

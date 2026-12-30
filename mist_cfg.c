@@ -84,7 +84,8 @@ mist_cfg_t mist_cfg = {
   .ypbpr = 0,
   .keep_video_mode = 0,
   .led_animation = 0,
-  .amiga_mod_keys = 0
+  .amiga_mod_keys = 0,
+  .core_name_dir = 0
 };
 
 minimig_cfg_t minimig_cfg = {
@@ -151,6 +152,8 @@ const ini_var_t mist_ini_vars[] = {
   {"AMIGA_MOD_KEYS", (void*)(&(mist_cfg.amiga_mod_keys)), UINT8, 0, 3, 1},
   {"USB_STORAGE", (void*)(&(mist_cfg.usb_storage)), UINT8, 0, 1, 1},
   {"USB_SERIAL", (void*)(&(mist_cfg.usb_serial)), UINT8, 0, 2, 1},
+  // file selector: 0 - start in the directory of the core file, 1 - in /<core name> if it exists
+  {"CORE_NAME_DIR", (void*)(&(mist_cfg.core_name_dir)), UINT8, 0, 1, 1},
   // [MINIMIG_CONFIG]
   {"KICK1X_MEMORY_DETECTION_PATCH", (void*)(&(minimig_cfg.kick1x_memory_detection_patch)), UINT8, 0, 1, 2},
   {"CLOCK_FREQ", (void*)(&(minimig_cfg.clock_freq)), UINT8, 0, 2, 2},
@@ -179,3 +182,27 @@ const ini_cfg_t mist_ini_cfg = {
   (int)(sizeof(mist_ini_sections) / sizeof(ini_section_t)),
   (int)(sizeof(mist_ini_vars)     / sizeof(ini_var_t))
 };
+
+// CORE_DIR is read before the rest, as it is needed to load the files of the core
+static char core_dir[64];
+
+static const ini_var_t core_dir_ini_vars[] = {
+  {"CORE_DIR", (void*)core_dir, STRING, 0, sizeof(core_dir) - 1, 1}
+};
+
+static const ini_cfg_t core_dir_ini_cfg = {
+  "/MIST.INI",
+  mist_ini_sections,
+  core_dir_ini_vars,
+  (int)(sizeof(mist_ini_sections) / sizeof(ini_section_t)),
+  (int)(sizeof(core_dir_ini_vars) / sizeof(ini_var_t))
+};
+
+//// mist_ini_core_dir() ////
+// CORE_DIR of the core in use, empty if there is none
+const char *mist_ini_core_dir()
+{
+  core_dir[0] = 0;
+  ini_parse(&core_dir_ini_cfg, user_io_get_core_name(), 0);
+  return core_dir;
+}

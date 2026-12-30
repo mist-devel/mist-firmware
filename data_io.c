@@ -310,6 +310,13 @@ void data_io_rom_upload(char *rname, char mode) {
   iprintf("rom upload '%s'\n", fname);
 
   res=f_open(&file, fname, FA_READ);
+  if (res != FR_OK) {
+    // not in the directory of the core, try the one named after it
+    char dir[18];
+    ChangeDirectoryName("/");
+    if (!user_io_create_config_name(dir, 0, CONFIG_ROOT)) ChangeDirectoryName(dir);
+    res=f_open(&file, fname, FA_READ);
+  }
   if (res== FR_OK) {
 
     if(first) {

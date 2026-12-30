@@ -162,6 +162,10 @@ void ChangeDirectoryName(unsigned char *name) {
 	iprintf("%s\n", cwd);
 }
 
+const char *GetDirectoryName(void) {
+	return cwd;
+}
+
 // Simplified function which doesn't use any library routines
 // Requires an initialized cltbl
 #pragma section_code_init
