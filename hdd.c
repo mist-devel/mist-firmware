@@ -63,6 +63,7 @@ typedef struct
   unsigned int currentlba;
   unsigned int endlba;
   unsigned char audiostatus;
+  unsigned char mediachanged;
 } cdrom_t;
 
 static cdrom_t cdrom;
@@ -389,6 +390,14 @@ static void cdrom_setsense(unsigned char key, unsigned char asc, unsigned char a
   cdrom.key = key;
   cdrom.asc = asc;
   cdrom.ascq = ascq;
+}
+
+void cdrom_media_changed(void)
+{
+  cdrom.key = cdrom.asc = cdrom.ascq = 0;
+  cdrom.currentlba = 0;
+  cdrom.audiostatus = AUDIO_NOSTAT;
+  cdrom.mediachanged = 1;
 }
 
 static void cdrom_ok()
@@ -1041,6 +1050,12 @@ static inline void ATA_Packet(unsigned char *tfr, unsigned char unit, unsigned s
   hdd_debugf("CMD: %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x %02x",
              cmdpkt[0], cmdpkt[1], cmdpkt[2], cmdpkt[3], cmdpkt[4], cmdpkt[5],
              cmdpkt[6], cmdpkt[7], cmdpkt[8], cmdpkt[9], cmdpkt[10], cmdpkt[11]);
+  if (cdrom.mediachanged && toc.valid && cmdpkt[0] != 0x03 && cmdpkt[0] != 0x12) {
+    cdrom.mediachanged = 0;
+    cdrom_setsense(SENSEKEY_UNIT_ATTENTION, 0x28, 0);
+    cdrom_send_error(unit);
+    return;
+  }
   switch(cmdpkt[0]) {
     case 0:
       PKT_TestUnitReady(cmdpkt, unit);
@@ -1104,7 +1119,7 @@ static inline void ATA_Packet(unsigned char *tfr, unsigned char unit, unsigned s
       break;
     default:
       iprintf("HDD%d: Unknown PACKET command: %02x\n", unit, cmdpkt[0]);
-      cdrom_setsense(SENSEKEY_ILLEGAL_REQUEST, 0x3a, 0);
+      cdrom_setsense(SENSEKEY_ILLEGAL_REQUEST, 0x20, 0);
       cdrom_send_error(unit);
       break;
   }

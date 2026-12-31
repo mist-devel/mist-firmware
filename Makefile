@@ -40,6 +40,7 @@ CFLAGS-ini_parser.o += -Os
 CFLAGS-idx_files.o += -Os
 CFLAGS-boot.o += -Os
 CFLAGS-osd.o += -Os
+CFLAGS-user_io.o += -Os
 CFLAGS-usb/hid.o += -Os
 CFLAGS-usb/hidparser.o += -Os
 CFLAGS-usb/hub.o += -Os

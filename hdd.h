@@ -97,6 +97,7 @@ extern hdfTYPE hdf[HARDFILES];
 
 // functions
 void HandleHDD(unsigned char c1, unsigned char c2, unsigned char cs1ena);
+void cdrom_media_changed(void);
 unsigned char OpenHardfile(unsigned char unit, bool amiga);
 unsigned char GetHDFFileType(const char *filename);
 void SendHDFCfg();
