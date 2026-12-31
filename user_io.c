@@ -923,6 +923,7 @@ char user_io_cue_mount(const unsigned char *name, unsigned char index) {
 		cue_set_multi_file((core_type == CORE_TYPE_8BIT) && (core_features & (FEAT_PSX | FEAT_MEGACD)));
 #endif
 		res = cue_parse(name, &sd_image[index]);
+		if (toc.valid) cdrom_media_changed();
 	}
 #ifdef HAVE_PSX
 	if (core_features & FEAT_PSX) psx_mount_cd(name);
